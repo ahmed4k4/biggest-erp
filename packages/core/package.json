@@ -1,0 +1,25 @@
+{
+  "name": "@biggest/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Domain types, money helpers and the pure code-template engine shared by every BIGGEST surface.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./code-template": "./src/code-template/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --coverage",
+    "test:watch": "vitest --coverage"
+  },
+  "devDependencies": {
+    "@biggest/config": "workspace:*",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "9.39.5",
+    "jsdom": "31.0.1",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

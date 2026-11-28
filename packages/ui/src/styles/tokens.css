@@ -1,0 +1,142 @@
+/* ============================================================================
+ * packages/ui/src/styles/tokens.css
+ * ----------------------------------------------------------------------------
+ * The canonical token file for BIGGEST. It is intentionally importable on its
+ * own (plain CSS, no Tailwind required) so future surfaces — Electron branch
+ * agent, printed receipts, e-mail templates — can consume the same variables.
+ *
+ * The Tailwind preset (@biggest/config/tailwind) embeds the same values so a
+ * single `@import "@biggest/config/tailwind"` in an app is enough. Importing
+ * BOTH is safe (identical declarations), and this file is the one to reach for
+ * when you need tokens without utilities.
+ * ==========================================================================*/
+
+/* ------------------------------ primitives ------------------------------ */
+:root {
+  --ink-950: #08080a;
+  --ink-900: #101014;
+  --ink-800: #1a1a20;
+  --paper: #f5f1e8;
+  --sand: #e3dac9;
+  --line: #26262c;
+
+  --flame: #ff4a1c;
+  --acid: #d6ff3d;
+
+  --success: #17b26a;
+  --warning: #f5a524;
+  --danger: #f04438;
+  --info: #2e90fa;
+
+  /* status text tints (AA on paper) */
+  --success-ink: #0b7344;
+  --warning-ink: #7a4c00;
+  --danger-ink: #b42318;
+  --info-ink: #175cd3;
+  --on-flame: #ffffff;
+  --on-acid: #08080a;
+}
+
+/* --------------------------- semantic aliases ---------------------------- */
+:root,
+[data-theme="light"] {
+  --bg: var(--paper);
+  --bg-elevated: #fbf8f1;
+  --surface: #ffffff;
+  --surface-muted: var(--sand);
+  --text: var(--ink-950);
+  --text-muted: #55524b;
+  --text-faint: #6b6760;
+  --border: #d8d1c2;
+  --border-strong: var(--ink-950);
+  --accent: var(--flame);
+  --accent-quiet: #ffe7dd;
+  --on-accent: #ffffff;
+  --signal: var(--acid);
+  --on-signal: var(--ink-950);
+  --ring: var(--ink-950);
+  --inverse-bg: var(--ink-950);
+  --inverse-text: var(--paper);
+  --skeleton: #e8e2d5;
+  --skeleton-sheen: #f3eee3;
+
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: var(--ink-950);
+  --bg-elevated: var(--ink-900);
+  --surface: var(--ink-900);
+  --surface-muted: var(--ink-800);
+  --text: var(--paper);
+  --text-muted: #a8a49b;
+  --text-faint: #8f8b83;
+  --border: var(--line);
+  --border-strong: var(--paper);
+  --accent: var(--flame);
+  --accent-quiet: #3a1508;
+  --on-accent: #ffffff;
+  --signal: var(--acid);
+  --on-signal: var(--ink-950);
+  --ring: var(--paper);
+  --inverse-bg: var(--paper);
+  --inverse-text: var(--ink-950);
+  --success-ink: #4ad99a;
+  --warning-ink: #ffc95c;
+  --danger-ink: #ff8b80;
+  --info-ink: #7cb8ff;
+  --skeleton: #1f1f26;
+  --skeleton-sheen: #2a2a33;
+
+  color-scheme: dark;
+}
+
+/* -------------------------------- radii ---------------------------------- */
+:root {
+  --r-sm: 4px;
+  --r-md: 10px;
+  --r-lg: 18px;
+  --r-full: 999px;
+
+  /* store = sharp, admin = softer. Components read --radius-ui. */
+  --radius-ui: 0px;
+  --radius-ui-sm: var(--r-sm);
+  --radius-ui-md: var(--r-md);
+}
+
+/* Admin console opts into softer corners by setting this on <html>. */
+[data-surface="admin"] {
+  --radius-ui: var(--r-md);
+}
+
+/* -------------------------------- motion --------------------------------- */
+:root {
+  --dur-1: 150ms;
+  --dur-2: 250ms;
+  --dur-3: 450ms;
+  --dur-4: 700ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+/* -------------------------------- layout --------------------------------- */
+:root {
+  --page-max: 1440px;
+  --page-gutter: 20px;
+  --header-h: 64px;
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --page-gutter: 48px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-1: 1ms;
+    --dur-2: 1ms;
+    --dur-3: 1ms;
+    --dur-4: 1ms;
+  }
+}

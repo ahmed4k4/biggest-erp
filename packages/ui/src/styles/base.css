@@ -1,0 +1,62 @@
+/* ============================================================================
+ * packages/ui/src/styles/base.css
+ * ----------------------------------------------------------------------------
+ * Optional framework-agnostic base for non-Next surfaces (Electron branch
+ * agent, storybook, print). Next apps get the same rules through the Tailwind
+ * preset's @layer base, so importing both is harmless and idempotent.
+ * ==========================================================================*/
+
+@import "./tokens.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  border-color: var(--border);
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  background-color: var(--bg);
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+  font-size: 1rem;
+  line-height: 1.75;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Arabic never letter-spaces and always breathes. */
+:lang(ar),
+[dir="rtl"] [lang="ar"] {
+  letter-spacing: 0 !important;
+  line-height: 1.75;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+::selection {
+  background-color: var(--accent);
+  color: var(--on-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

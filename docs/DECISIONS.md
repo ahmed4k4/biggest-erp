@@ -1,0 +1,538 @@
+# DECISIONS.md
+
+Every non-obvious choice, the alternatives that were rejected, and why.
+Newest at the bottom. If a decision is reversed, it is struck through and the
+replacement is logged — the history matters more than a tidy file.
+
+---
+
+## D-01 · Next.js `output: 'export'` for both web apps
+
+**Decision.** `apps/store` and `apps/admin` are fully static exports. No server
+runtime, no server actions, no middleware, no ISR.
+
+**Alternatives.** (a) Node server with SSR + server actions; (b) hybrid with ISR.
+
+**Why.** The spec makes it non-negotiable, and it is also the right call: the two
+apps are read-mostly and the only write path is the API. Static output removes an
+entire deployment target, gives CDN-level caching for free, and makes the
+security surface the API worker alone. The cost — no server-side data fetching —
+is paid back by the typed API client.
+
+**Consequences.** `<html lang dir>` is fixed at build time (Arabic/RTL), theme is
+applied by an inline pre-paint script, images are `unoptimized`, and any
+authenticated page must guard on the client.
+
+---
+
+## D-02 · Tailwind CSS v4 with a CSS-first preset in `packages/config`
+
+**Decision.** One preset file, `packages/config/src/tailwind/index.css`, consumed
+as `@import "@biggest/config/tailwind";`. No `tailwind.config.js` anywhere.
+
+**Alternatives.** (a) Tailwind v3 with a JS preset shared via `presets: []`;
+(b) duplicate the theme in each app.
+
+**Why.** v4's `@theme` is the idiomatic way to express a design system, and a CSS
+preset means tokens are authored once in the format they are consumed in. A JS
+preset would require a build step to translate tokens back to CSS variables, and
+duplication guarantees eventual drift between store and admin.
+
+**Consequences already handled.** Tailwind does not scan `node_modules`, and pnpm
+symlinks workspace packages there, so the preset declares
+`@source "../../../ui/src"` explicitly. `packages/config` therefore depends on
+`tailwindcss` itself (a missing dependency produced the first real build error).
+
+---
+
+## D-03 · Two token layers plus a semantic alias layer
+
+**Decision.** `--ink-950`/`--flame`/… (primitives) → `--bg`/`--surface`/… (semantic)
+→ utilities. Components read **semantic tokens only**.
+
+**Alternatives.** Components reading primitives directly (`bg-ink-950`).
+
+**Why.** Two surfaces with opposite geometry (sharp store, softer admin) and two
+themes would otherwise need conditional classes everywhere. With a semantic layer,
+`data-theme="dark"` flips every colour and `data-surface="admin"` flips every
+corner radius, with no component changes.
+
+---
+
+## D-04 · Store is sharp (0px), admin is softer (10px) — via one variable
+
+**Decision.** `--radius-ui` is `0` for the store and `var(--r-md)` for the console;
+it is set once on `<html data-surface="…">`.
+
+**Alternatives.** Two component sets, or a `variant` prop threaded through every
+primitive.
+
+**Why.** The spec asks for "sharp corners for the store; slightly softer for
+admin". A single inherited variable expresses that in one place and cannot be
+forgotten by a future component.
+
+---
+
+## D-05 · Radix UI for behaviour, our own styling
+
+**Decision.** Dialog, Drawer, Sheet, Popover, Tooltip, Tabs, Accordion, Select,
+Checkbox, Switch and RadioGroup are built on Radix primitives; everything else is
+hand-written.
+
+**Alternatives.** (a) Hand-roll focus traps and listbox keyboard handling;
+(b) adopt a full component library (shadcn/ui, Mantine) and restyle it.
+
+**Why.** Focus trapping, `aria-activedescendant` listbox semantics, Escape
+handling and portal positioning are where accessibility bugs live. Radix is
+unstyled, so the design system keeps full control of the visual language.
+A whole library would fight the brutalist direction on every component.
+
+---
+
+## D-06 · Brand direction: "Monochrome Brutalist Luxury"
+
+**Decision.** Matte black + bone paper, oversized outline display type, hairline
+rules instead of shadows, no gradients, sharp corners on the store.
+
+**Alternatives.** Warm luxury (gold accents, serif), or a neutral SaaS look.
+
+**Why.** The supplied brand is white-on-black with a heavy condensed wordmark; the
+design follows the logo rather than decorating it. It also gives a distinct
+identity without relying on photography, which does not exist yet.
+
+---
+
+## D-07 · Fonts: five families, self-hosted by `next/font`
+
+**Decision.** Anton (Latin display), Inter Tight (Latin UI), Alexandria (Arabic
+display), IBM Plex Sans Arabic (Arabic UI), JetBrains Mono (numbers/SKUs), all
+loaded with `next/font/google`.
+
+**Alternatives.** System fonts only; a single family for both scripts.
+
+**Why.** The spec fixes the families. Arabic and Latin need different faces:
+Alexandria's heavy weights carry display Arabic, Plex Arabic carries UI text.
+`next/font` self-hosts them at build time, so the deployed site makes **zero**
+requests to Google — better privacy, no third-party connection, no CLS.
+
+**Consequence.** The build needs network access to `fonts.googleapis.com` once
+(cached afterwards). Documented in RUN.md troubleshooting.
+
+---
+
+## D-08 · Arabic typography enforced in CSS, not by review
+
+**Decision.** The preset contains:
+`[dir="rtl"] [class*="tracking-"] { letter-spacing: 0 }` and
+`[dir="rtl"] [class*="uppercase"] { text-transform: none }`.
+
+**Alternatives.** A lint rule, or relying on developers to remember.
+
+**Why.** Arabic is a joined script: letter-spacing breaks the connections between
+letters and turns a word into disconnected shapes, and the script has no case.
+Both mistakes happened during this phase — a lime "New" badge with
+`uppercase tracking-wider` rendered as broken glyph boxes. A CSS rule makes the
+mistake visually impossible rather than caught in review.
+
+---
+
+## D-09 · Money is integer piastres everywhere
+
+**Decision.** `MinorUnits` = integer piastres. `formatCurrency` converts for
+display only. All arithmetic goes through `@biggest/core`.
+
+**Alternatives.** `number` pounds with float maths.
+
+**Why.** `0.1 + 0.2` problems on a 40-line receipt are unacceptable in retail.
+Integer arithmetic is exact, and the branded type makes it a compile error to
+pass pounds where piastres are expected.
+
+---
+
+## D-10 · Price rendering is a component, not a string
+
+**Decision.** `<Money amount={…} locale={…} />`, implemented as a flex row with
+the digits and the unit as separate elements.
+
+**Alternatives.** `formatCurrency()` interpolated into JSX (the obvious approach).
+
+**Why.** This was the single most bug-prone piece of the phase, and each failure
+was reproduced and fixed:
+
+| Approach                                   | Rendered result                       | Verdict                          |
+| ------------------------------------------ | ------------------------------------- | -------------------------------- |
+| `"8,950 ج.م"` as one text node             | `م.ج 8,950` — letters reversed        | Bidi reorders the run            |
+| `<bdi dir="ltr">` around the whole token   | `ج.م 8,950` — unit moved to the front | Direction overrides DOM order    |
+| digits `dir="ltr"` + unit in flow          | `8,950ج.م` — no gap, unit mis-sized   | Inline margin is not a separator |
+| **flex row `dir="ltr"`, unit `dir="rtl"`** | **`8,950 ج.م`**                       | **Deterministic**                |
+
+The lesson is recorded in the component: do not let the bidi algorithm lay out a
+price. Give it an explicit direction and an explicit gap.
+
+---
+
+## D-11 · `cn()` extends `tailwind-merge` with our custom scales
+
+**Decision.** `packages/ui/src/lib/cn.ts` registers every custom colour, font size,
+radius and animation name, and puts `bg-blueprint`/`bg-hatch` in their own group.
+
+**Alternatives.** Use `twMerge` stock, or avoid `cn()` in variant components.
+
+**Why.** `twMerge` only knows Tailwind's default theme. It saw `text-bg` (a colour)
+and `text-body-lg` (a size) as one group and silently dropped one — which shipped a
+solid button with **ink text on an ink background**, caught by a screenshot, not by
+the type checker. Registering the scales makes conflicts resolve correctly; it must
+be updated whenever the preset grows a scale.
+
+---
+
+## D-12 · ESLint: flat config with `FlatCompat`, untyped rules only
+
+**Decision.** `eslint-config-next@15` is bridged with `FlatCompat`; the house rules
+(`no-explicit-any`, `no-console`, `consistent-type-imports`) are applied with an
+explicit `@typescript-eslint/parser`.
+
+**Alternatives.** (a) Import `core-web-vitals` directly (fails: it is legacy
+format, not a flat-config array). (b) Use `recommendedTypeChecked` (fails: the
+config is untyped, so type-aware rules throw).
+
+**Why.** The first version of the config _silently linted nothing_ — Turborepo
+reported success while no file was checked. That was caught by deliberately
+introducing an error and noticing it passed. Type-aware checks are covered by
+`tsc --noEmit` instead, which is already a required gate.
+
+---
+
+## D-13 · i18n shape in its own module, values widened to `string`
+
+**Decision.** `dictionaries/shape.ts` declares the key structure; `en` and `ar` are
+both typed against it.
+
+**Alternatives.** Derive the type from the English object with `as const`.
+
+**Why.** `as const` makes every value a literal type, so the Arabic dictionary
+could not satisfy it. Deriving a _widened_ type from the English object creates a
+circular reference. A separate shape module breaks the cycle and still guarantees
+key parity — a missing Arabic key is a compile error.
+
+---
+
+## D-14 · `DirProvider` is client-only; `dirAttributes()` is server-safe
+
+**Decision.** Two modules: `dir-attributes.ts` (pure, importable from a server
+component) and `DirProvider.tsx` (`"use client"`).
+
+**Alternatives.** One module with `"use client"` at the top.
+
+**Why.** Calling a function exported from a `"use client"` module inside a Server
+Component fails at build time. Root layouts need the attribute helper on the
+server; only the provider needs to be a client component.
+
+---
+
+## D-15 · Chinese-skip: branch agent and API are placeholders only
+
+**Decision.** `apps/branch-agent`, `apps/server-agent`, `packages/db`,
+`packages/sync` and `services/api` contain READMEs, contracts and conventions —
+no runnable implementation.
+
+**Alternatives.** Stub them with enough code to "look done".
+
+**Why.** The spec says not to start the database, API or auth in this phase. A
+half-implemented worker would invite dependants and then need rewriting. Each
+placeholder instead records the decisions that will shape it (sync idempotency,
+integer money, cursor pagination), so the next phase starts from agreement
+rather than a blank file.
+
+---
+
+## D-16 · Skills protocol: `npx skills add` hangs, installed manually
+
+**Decision.** The five skill repositories were installed by cloning them and
+copying their `SKILL.md` folders into `%USERPROFILE%\.claude\skills`. A
+repeatable script is committed as `scripts/install-skills.ps1`.
+
+**Alternatives.** Retrying `npx skills add <url>` until it works.
+
+**Why.** The CLI launched but never completed (no output, no exit) on this
+machine — it hung past a two-minute timeout on every URL, including ones whose
+repositories cloned fine with plain `git`. The CLI's own behaviour is to clone the
+repo and copy `.claude/skills/*`, so doing that directly is functionally
+identical.
+
+**Exact errors recorded during this phase:**
+
+```
+$ npx --yes skills add https://github.com/nextlevelbuilder/ui-ux-pro-max-skill
+  → (hangs; no output; terminated at 120s)
+$ git -c http.connectTimeout=4 ls-remote https://github.com/...
+  → fatal: unable to access '...': Failed to connect to github.com port 443
+    after 5001 ms: Could not connect to server        (intermittent, early phase)
+  → later succeeded; connectivity to github.com was flaky, not blocked
+```
+
+**Outcome.** The skills were applied as principles rather than as live tools:
+`ui-ux-pro-max` supplied the style/typography/UX references (its design-system
+search was queried for "monochrome brutalist luxury" and for RTL fit; both
+"Brutalism" and "Exaggerated Minimalism" resolved to `rtl_level: full`), and the
+`design-system` skill supplied the primitives → semantic → component token
+layering used in D-03. The review gate at the end of the phase followed the
+`llm-council` three-critic format.
+
+---
+
+## D-17 · Visual QA is scripted, not eyeballed
+
+**Decision.** `scripts/shot.mjs`, `audit.mjs`, `spill.mjs`, `bisect.mjs` and
+`shot-el.mjs` drive the locally installed Chrome through Playwright.
+
+**Alternatives.** Manual inspection, or trusting that the build succeeded.
+
+**Why.** Every serious defect in this phase was found this way, not by reading
+code: the ink-on-ink button (D-11), the overlay that swallowed the manifesto
+(`bg-blueprint` being treated as a colour), prices reversed by bidi (D-10), the
+hover note painting outside its clip rect, 42px range tabs, and a heading that
+overflowed at 360px. A passing build says nothing about what a page looks like.
+
+**Consequence.** The scripts are dev-only, excluded from the package, and
+documented in RUN.md §7.
+
+---
+
+## D-18 · Deferred by design, with the trigger recorded
+
+| Deferred             | Reason                     | Trigger for phase 2                                   |
+| -------------------- | -------------------------- | ----------------------------------------------------- |
+| Authentication       | Needs the worker           | First API route                                       |
+| Cart / checkout      | Needs real product ids     | Product API live                                      |
+| Search               | Needs the API              | Product API live                                      |
+| Real photography     | No assets supplied         | Brand shoot delivered                                 |
+| ~~`brand/logo.png`~~ | Not supplied in this phase | Placed at `brand/logo.svg` as a vector reconstruction |
+
+`brand/logo.svg` is a clean vector placeholder built from the described logo
+(white-on-black, bull-horn monogram, heavy condensed wordmark, men's-wear
+strapline). It is replaced by dropping the supplied artwork at the same path;
+nothing imports it directly, so no code changes.
+
+---
+
+# Phase 2 — data foundation
+
+**Phase 2 kick-off.** The Arabic specification is now present (`docs/SPEC.md`,
+69.7 KB, 27,548 Arabic characters) and the brand artwork has been supplied at
+`brand/logo.webp`. Phase 1's placeholder was replaced wholesale; nothing in it
+informed this phase.
+
+---
+
+## D-19 · Canonical brand logo path
+
+**Decision.** `BRAND_LOGO = 'brand/logo.webp'` is the single canonical path for
+every later phase (web, Electron, printed labels, e-mail).
+
+**Alternatives.** Keep `brand/logo.png` as the documented target name;
+reference both paths defensively.
+
+**Why.** The supplied file is a `.webp`. WebP carries alpha, is ~30% smaller
+than PNG at the same visual quality, and every target browser and the Electron
+runtime support it natively. Referencing both would create a fork in the code
+for no benefit.
+
+**Consequences.** `brand/logo.png` is *not* required and does not exist;
+`brand/logo.svg` remains as the vector source of the mark (used by the
+`<Wordmark>` component, which draws type rather than loading an image). Nothing
+in `packages/*` imports either file — the constant lives in `@biggest/config`.
+
+---
+
+## D-20 · The eight «دقة» rules from spec §4.8, restated
+
+Verbatim source: `docs/SPEC.md` §4.8 («مولّد الأكواد»). These are the rules the
+engine in `packages/core/src/code-template/` must implement and the database
+must enforce. Restated in my own words so implementation can be audited against
+them:
+
+1. **A code is a sequence of named parts, not a formula.** The template declares
+   *parts* (MODEL, COLOR, SIZE, SEASON, CATEGORY) in a fixed order; each part is
+   filled from a value table, never computed from the model's own attributes at
+   print time. The template, not the code, is the source of truth.
+
+2. **Every part declares its character class.** `A` = letters only (uppercase
+   Latin or Arabic allowed per the value table), `N` = digits only, `AN` = both.
+   On *parse*: `AN` is case-insensitive, `A` is case-sensitive, `N` rejects any
+   letter. On *build*: a value that does not satisfy its declared class is an
+   error, not a silent coercion.
+
+3. **Lengths are a range, and the range must be resolved unambiguously.** Each
+   part has `lengthMin` and `lengthMax`; a variable-length part is parsed by
+   trying both bounds. If two different splits of the same string both produce a
+   valid parse, that is a **conflict** and must be surfaced with the concrete
+   colliding examples — never silently resolved by picking one.
+
+4. **Separators are declared once for the template.** The template carries a
+   single separator (`'-'` or `''`). A part may override it with its own
+   `separatorBefore`, but nothing else may inject a character into the code.
+
+5. **Structure is immutable once codes are printed.** If any code has been
+   printed from the current template (`variant_code_links` is non-empty), then
+   adding a part, removing a part, or changing a part's `lengthMin`/`lengthMax`
+   is a **structural change**. It is not forbidden — it requires a *new template
+   version* and a one-time super-admin grant. The old version stays forever so
+   historical codes remain parseable.
+
+6. **Printed codes are never rewritten and never renumbered.** A code that has
+   been printed is immutable. The audit trail (`variant_code_links`) is
+   append-only. When structure changes, the system must *not* retroactively
+   re-split or re-validate existing codes against the new template.
+
+7. **An inactive value still parses.** Deactivating a value (e.g. retiring a
+   colour) must not break historical codes. Building a *new* code with an
+   inactive value must fail; parsing an *old* code whose value is now inactive
+   must succeed and report the value — that is the whole point of keeping the
+   row instead of deleting it.
+
+8. **Check digits are appended, never embedded.** An optional check digit is
+   computed over the finished body and appended as a separate field. The body
+   never contains the check digit, and the template never declares it as a part.
+
+**Enforcement map** (which layer enforces each rule):
+
+| Rule | Engine (`packages/core`) | Database |
+| --- | --- | --- |
+| 1 | `buildCode` / `parseCode` | `code_template_parts`, `code_template_values` |
+| 2 | charset validation on build and parse | `charset` enum column |
+| 3 | `previewTemplate` conflicts + `parseCode` ambiguity | — (parse-time only) |
+| 4 | `separator` + `separatorBefore` | `separator char(1)` columns |
+| 5 | `ensureStructuralChangeAllowed` | `trg_guard_template_structure` |
+| 6 | — (no rewriting API exists) | `trg_code_links_append_only` |
+| 7 | `active` flag respected asymmetrically | `trg_require_active_value` |
+| 8 | `appendCheckDigit` | `sku`/`barcode` are separate columns |
+
+---
+
+## D-21 · Postgres runs in a disposable Docker container
+
+**Decision.** `pnpm db:reset` drops and recreates a database inside a
+`postgres:15-alpine` container on a dedicated port; all migrations, RLS tests and
+seeds run against it. The connection string lives in `.env.local`
+(`DATABASE_URL`), which is git-ignored.
+
+**Alternatives.** (a) Supabase CLI local (several containers, ~2 GB);
+(b) the installed PostgreSQL 18 service (`G:\PostgreSQ`), whose password is not
+available to this workspace.
+
+**Why.** The container is the smallest thing that gives a real, disposable
+Postgres 15 — the version Supabase actually runs — with no dependency on a
+machine-local service or on credentials I do not have. Supabase CLI is heavier
+and adds GoTrue/Realtime that this phase does not exercise. The schema is written
+in plain SQL/Drizzle, so the same migrations apply unchanged to Supabase later.
+
+**Consequences.** `db:reset` is destructive *by design* and only ever targets the
+container. Documented in RUN.md. A future Supabase project needs only
+`DATABASE_URL` changed.
+
+---
+
+## D-22 · `sku` validated by trigger, not a generated column
+
+**Decision.** `variants.sku` is a plain `char(20)` column validated by
+`trg_validate_variant_sku`, which calls a SQL function that reads the current
+template and raises on mismatch.
+
+**Alternatives.** (a) A Postgres `GENERATED ALWAYS AS (...) STORED` expression;
+(b) app-only validation.
+
+**Why.** A generated column cannot work here: the code is *not* a function of
+`(model, color, size)` alone — it depends on the **current template version's
+spec**, which is another table, changes over time, and is versioned. Generated
+columns may only reference columns of the same row. App-only validation would
+let a bad code in through the sync path, which is exactly the hole the spec
+4.8 rules exist to close.
+
+**Consequences.** Writes are slightly slower (one function call per insert
+batch); the invariant is enforced for every writer including future sync
+imports. The function is `SECURITY DEFINER` only where it must read across RLS
+boundaries, and is written as plain SQL so it is testable directly.
+
+---
+
+## D-23 · UUID v4 in the database, v7 from the application
+
+**Decision.** Every PK is `uuid DEFAULT gen_random_uuid()`. The application will
+generate UUIDv7 in Phase 3.
+
+**Alternatives.** Require `pgcrypto` and use `gen_random_uuid()` from it; use
+`uuid-ossp`.
+
+**Why.** `gen_random_uuid()` is built into PostgreSQL 13+ core — no extension to
+install, no migration ordering problem. The *application* generating v7 later
+gives time-ordered ids that index well; the default only exists so seeds and
+manual inserts work.
+
+**Consequences.** Seed rows get random ids; that is fine because they are
+generated in a deterministic order. Phase 3 must generate ids in the client and
+never rely on the default.
+
+---
+
+## D-24 · Money is `bigint` piastres, everywhere
+
+**Decision.** All monetary columns are `bigint` integers of piastres. No
+`numeric`, no `float`, no `money`.
+
+**Why.** Matches `@biggest/core`'s `MinorUnits` exactly, so a value never has to
+be reinterpreted across the boundary. Integer arithmetic is exact; `money` is
+locale-dependent and `numeric` invites rounding decisions in code.
+
+---
+
+## D-25 · RLS default-deny, with `auth.jwt()` as the only identity source
+
+**Decision.** Every table has `ENABLE ROW LEVEL SECURITY` and no policy grants
+access by default. Policies read `app_metadata.company_id`, `app_metadata.user_id`
+and `app_metadata.role` from `auth.jwt()`. The owner bypasses row filters.
+
+**Alternatives.** Application-side filtering only; a single `is_admin` flag.
+
+**Why.** The storefront will talk to Supabase directly for read-only catalogue
+data, and the branch agent syncs without a session. Application-only filtering is
+bypassable by anyone holding the anon key. RLS is the only defence that survives
+a buggy client.
+
+**Consequences.** `auth.jwt()` is Supabase-specific; the migration defines a
+`current_app_metadata()` helper so the policies stay readable and the tests can
+stub it.
+
+---
+
+## D-26 · `variant_code_links` is append-only at the database level
+
+**Decision.** `UPDATE` and `DELETE` on `variant_code_links` raise, for every
+role including the owner and `service_role`.
+
+**Why.** It is the record of what was physically printed on a label. A mutable
+audit trail is not an audit trail. This is spec rule 6 expressed as a constraint.
+
+**Consequences.** Corrections are made by inserting a new link, never by editing
+an old one.
+
+---
+
+## D-27 · Seed RNG is seeded, and hashes use bcrypt
+
+**Decision.** Faker runs with a fixed seed (`20261127`), and passes produced by a
+seeded PRNG, so two runs on the same machine produce byte-identical rows.
+PINs are hashed with **bcrypt** (cost 10); passwords with bcrypt as well.
+
+**Alternatives.** Argon2id (better on paper), `node:crypto` scrypt (zero
+dependency).
+
+**Why.** The spec requires a *deterministic* seed; argon2's output is not stable
+across library versions, and it needs a native build. bcrypt is deterministic
+given the same salt, has a stable, long-lived implementation, and is what the
+demo needs. Cost 10 is deliberate: the seed hashes 8 PINs, and a higher cost
+would make `db:seed` slow for no benefit on demo data.
+
+**Consequences.** The salt is derived from the seed too, which is acceptable
+*because these are demo credentials* — noted explicitly in the seed file and in
+DATA-MODEL.md so nobody copies the pattern into production.

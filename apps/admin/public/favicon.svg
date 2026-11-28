@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="BIGGEST">
+  <rect width="64" height="64" fill="#08080A"/>
+  <!-- Bull-horn monogram, tuned to survive at 16px -->
+  <g fill="none" stroke="#F5F1E8" stroke-width="4.5" stroke-linecap="square">
+    <path d="M15 17c0 13 7 21 17 21s17-8 17-21"/>
+    <path d="M15 17l9 4"/>
+    <path d="M49 17l-9 4"/>
+  </g>
+  <rect x="26" y="44" width="12" height="6" fill="#FF4A1C"/>
+</svg>

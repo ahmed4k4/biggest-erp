@@ -1,0 +1,179 @@
+﻿biggest-erp/
+├── .vscode/
+│   └── settings.json
+├── apps/
+│   ├── admin/
+│   │   ├── public/
+│   │   │   └── favicon.svg
+│   │   ├── src/
+│   │   │   ├── app/
+│   │   │   ├── components/
+│   │   │   ├── data/
+│   │   │   └── lib/
+│   │   ├── eslint.config.mjs
+│   │   ├── next.config.ts
+│   │   ├── next-env.d.ts
+│   │   ├── package.json
+│   │   ├── postcss.config.mjs
+│   │   ├── tsconfig.json
+│   │   └── tsconfig.tsbuildinfo
+│   ├── branch-agent/
+│   │   └── README.md
+│   ├── server-agent/
+│   │   └── README.md
+│   └── store/
+│       ├── public/
+│       │   └── favicon.svg
+│       ├── src/
+│       │   ├── app/
+│       │   ├── components/
+│       │   ├── data/
+│       │   └── lib/
+│       ├── eslint.config.mjs
+│       ├── next.config.ts
+│       ├── next-env.d.ts
+│       ├── package.json
+│       ├── postcss.config.mjs
+│       ├── tsconfig.json
+│       └── tsconfig.tsbuildinfo
+├── brand/
+│   └── logo.svg
+├── docs/
+│   ├── screenshots/
+│   │   ├── admin-dashboard.png
+│   │   ├── admin-login.png
+│   │   ├── design-system.png
+│   │   ├── store-home-desktop.png
+│   │   └── store-home-mobile.png
+│   ├── ARCHITECTURE.md
+│   ├── DECISIONS.md
+│   ├── PROGRESS.md
+│   ├── RUN.md
+│   └── SPEC.md
+├── packages/
+│   ├── api-client/
+│   │   ├── src/
+│   │   │   └── index.ts
+│   │   ├── eslint.config.mjs
+│   │   ├── package.json
+│   │   ├── tsconfig.json
+│   │   └── tsconfig.tsbuildinfo
+│   ├── config/
+│   │   ├── eslint/
+│   │   │   ├── base.mjs
+│   │   │   ├── next.mjs
+│   │   │   └── react.mjs
+│   │   ├── src/
+│   │   │   ├── tailwind/
+│   │   │   └── index.ts
+│   │   ├── tsconfig/
+│   │   │   ├── base.json
+│   │   │   ├── nextjs.json
+│   │   │   ├── node.json
+│   │   │   ├── react.json
+│   │   │   └── worker.json
+│   │   ├── eslint.config.mjs
+│   │   ├── package.json
+│   │   ├── tsconfig.json
+│   │   └── tsconfig.tsbuildinfo
+│   ├── core/
+│   │   ├── src/
+│   │   │   ├── index.ts
+│   │   │   ├── money.ts
+│   │   │   └── types.ts
+│   │   ├── eslint.config.mjs
+│   │   ├── package.json
+│   │   ├── tsconfig.json
+│   │   └── tsconfig.tsbuildinfo
+│   ├── db/
+│   │   ├── src/
+│   │   │   └── index.ts
+│   │   ├── eslint.config.mjs
+│   │   ├── package.json
+│   │   ├── tsconfig.json
+│   │   └── tsconfig.tsbuildinfo
+│   ├── i18n/
+│   │   ├── src/
+│   │   │   ├── dictionaries/
+│   │   │   ├── dir-attributes.ts
+│   │   │   ├── DirProvider.tsx
+│   │   │   ├── format.ts
+│   │   │   ├── index.ts
+│   │   │   └── locale.ts
+│   │   ├── eslint.config.mjs
+│   │   ├── package.json
+│   │   ├── tsconfig.json
+│   │   └── tsconfig.tsbuildinfo
+│   ├── sync/
+│   │   ├── src/
+│   │   │   └── index.ts
+│   │   ├── eslint.config.mjs
+│   │   ├── package.json
+│   │   ├── tsconfig.json
+│   │   └── tsconfig.tsbuildinfo
+│   └── ui/
+│       ├── src/
+│       │   ├── brand/
+│       │   ├── fonts/
+│       │   ├── icons/
+│       │   ├── lib/
+│       │   ├── motion/
+│       │   ├── primitives/
+│       │   ├── styles/
+│       │   └── index.ts
+│       ├── eslint.config.mjs
+│       ├── package.json
+│       ├── tsconfig.json
+│       └── tsconfig.tsbuildinfo
+├── scripts/
+│   ├── a11y.mjs
+│   ├── audit.mjs
+│   ├── bisect.mjs
+│   ├── charset.mjs
+│   ├── currency-bytes.mjs
+│   ├── currency-matrix.mjs
+│   ├── currency-proof.mjs
+│   ├── currency-test.mjs
+│   ├── diagnose.mjs
+│   ├── diagnose2.mjs
+│   ├── font-check.mjs
+│   ├── headings.mjs
+│   ├── inspect.mjs
+│   ├── inspect-align.mjs
+│   ├── inspect-badge.mjs
+│   ├── inspect-card.mjs
+│   ├── inspect-card2.mjs
+│   ├── inspect-clip.mjs
+│   ├── inspect-meta.mjs
+│   ├── inspect-rail.mjs
+│   ├── install-skills.ps1
+│   ├── marquee-check.mjs
+│   ├── overfill.mjs
+│   ├── package.ps1
+│   ├── package.sh
+│   ├── responsive.mjs
+│   ├── shot.mjs
+│   ├── shot-el.mjs
+│   ├── spill.mjs
+│   └── wide.mjs
+├── services/
+│   └── api/
+│       ├── src/
+│       │   └── index.ts
+│       ├── eslint.config.mjs
+│       ├── package.json
+│       ├── README.md
+│       ├── tsconfig.json
+│       ├── tsconfig.tsbuildinfo
+│       └── wrangler.toml
+├── supabase/
+│   └── .gitkeep
+├── .editorconfig
+├── .gitignore
+├── .prettierrc.json
+├── package.json
+├── pnpm-lock.yaml
+├── pnpm-workspace.yaml
+├── README.md
+├── tsconfig.base.json
+└── turbo.json

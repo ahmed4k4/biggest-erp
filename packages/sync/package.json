@@ -1,0 +1,22 @@
+﻿{
+  "name": "@biggest/sync",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Offline-first sync protocol: outbox, pull cursors, conflict resolution. Placeholder for the sync phase.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@biggest/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@biggest/config": "workspace:*",
+    "eslint": "9.39.5",
+    "typescript": "5.9.3"
+  }
+}

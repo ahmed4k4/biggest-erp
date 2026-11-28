@@ -1,0 +1,42 @@
+@import "@biggest/config/tailwind";
+
+/*
+ * App-level additions only. Everything else (tokens, base type, RTL rules,
+ * motion) comes from the shared preset so the store and admin can never drift.
+ *
+ * This file intentionally contains no colour values — see
+ * packages/config/src/tailwind/index.css for the single source of truth.
+ */
+
+@layer base {
+  /* The store is the "sharp" surface: no rounded UI chrome by default. */
+  :root {
+    --radius-ui: 0px;
+  }
+
+  /* Anchor offset so sticky-header navigation never hides a section title. */
+  :target {
+    scroll-margin-top: calc(var(--header-h) + 24px);
+  }
+}
+
+@layer components {
+  /* Oversized outline wordmark used in the hero ("BIGGEST"). */
+  .hero-outline {
+    color: transparent;
+    -webkit-text-stroke: clamp(1px, 0.14vw, 2px) var(--text);
+    paint-order: stroke fill;
+    font-family: var(--font-display);
+    font-size: var(--text-display);
+    line-height: var(--text-display--line-height);
+    letter-spacing: var(--text-display--letter-spacing);
+    text-transform: uppercase;
+  }
+
+  /* In Arabic the wordmark keeps its Latin letterforms: the brand is not
+     transliterated in type, only named in copy. */
+  [dir="rtl"] .hero-outline {
+    font-family: var(--font-display);
+    letter-spacing: var(--text-display--letter-spacing);
+  }
+}

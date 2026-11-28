@@ -1,0 +1,28 @@
+@import "@biggest/config/tailwind";
+
+/*
+ * Console-level additions. Tokens, type, RTL rules and motion come from the
+ * shared preset; nothing here redefines a colour.
+ */
+
+@layer base {
+  /* The console is the "softer" surface: 10px corners instead of the store's
+     sharp ones. This is the single switch the whole component library reads. */
+  :root {
+    --radius-ui: var(--r-md);
+  }
+}
+
+@layer components {
+  /* Sidebar active indicator: a solid bar on the inline-start edge.
+     Using a logical inset means it sits on the right in Arabic and the left in
+     English with no direction-specific CSS. */
+  .nav-active-bar::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block: 0;
+    width: 3px;
+    background-color: var(--accent);
+  }
+}

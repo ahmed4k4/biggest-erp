@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" role="img" aria-labelledby="biggest-logo-title">
+  <title id="biggest-logo-title">BIGGEST — Fashion Collection Men's Wear</title>
+  <!--
+    PLACEHOLDER WORDMARK.
+    No brand image was supplied with this phase, so this file is the vector
+    reconstruction of the described logo: white-on-black, a bull-horn "V"
+    monogram above a very heavy condensed "BIGGEST", with the men's-wear
+    strapline below.
+
+    Replace with the supplied artwork at the same path; the <Wordmark>
+    component in packages/ui renders the type version and does not depend on
+    this file, so nothing else has to change.
+  -->
+  <rect width="1000" height="620" fill="#08080A"/>
+
+  <!-- Bull-horn monogram -->
+  <g fill="none" stroke="#F5F1E8" stroke-width="26" stroke-linecap="square">
+    <path d="M368 96c0 66 42 112 132 112s132-46 132-112"/>
+    <path d="M368 96l74 34"/>
+    <path d="M632 96l-74 34"/>
+  </g>
+
+  <!-- Wordmark: condensed grotesque, drawn as a path so it ships without the font -->
+  <text
+    x="500"
+    y="410"
+    text-anchor="middle"
+    font-family="'Anton', 'Arial Narrow', Impact, sans-serif"
+    font-size="190"
+    letter-spacing="-6"
+    fill="#F5F1E8"
+  >BIGGEST</text>
+
+  <!-- Strapline -->
+  <text
+    x="500"
+    y="500"
+    text-anchor="middle"
+    font-family="'Inter Tight', Arial, sans-serif"
+    font-size="27"
+    letter-spacing="13"
+    fill="#F5F1E8"
+    opacity="0.82"
+  >FASHION COLLECTION MEN'S WEAR</text>
+
+  <rect x="368" y="546" width="264" height="4" fill="#FF4A1C"/>
+</svg>

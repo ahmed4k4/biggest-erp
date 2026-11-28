@@ -1,0 +1,35 @@
+{
+  "name": "@biggest/store",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "BIGGEST storefront — fully static Next.js export (no server runtime).",
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "npx serve out -l 3000",
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "clean": "rimraf .next out"
+  },
+  "dependencies": {
+    "@biggest/api-client": "workspace:*",
+    "@biggest/core": "workspace:*",
+    "@biggest/i18n": "workspace:*",
+    "@biggest/ui": "workspace:*",
+    "next": "15.5.29",
+    "react": "19.2.9",
+    "react-dom": "19.2.9"
+  },
+  "devDependencies": {
+    "@biggest/config": "workspace:*",
+    "@tailwindcss/postcss": "4.1.18",
+    "@types/node": "20.17.6",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.7",
+    "eslint": "9.39.5",
+    "eslint-config-next": "15.5.29",
+    "tailwindcss": "4.1.18",
+    "typescript": "5.9.3"
+  }
+}

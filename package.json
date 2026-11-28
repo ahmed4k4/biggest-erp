@@ -1,0 +1,35 @@
+{
+  "name": "biggest-erp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BIGGEST — multi-branch retail ERP for a men's fashion brand. Monorepo: admin, store, branch-agent, api worker.",
+  "packageManager": "pnpm@10.20.0",
+  "engines": {
+    "node": ">=20.9.0",
+    "pnpm": ">=9"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:store": "turbo run dev --filter=@biggest/store",
+    "dev:admin": "turbo run dev --filter=@biggest/admin",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "clean": "turbo run clean && rimraf node_modules .turbo",
+    "format": "prettier --write \"**/*.{ts,tsx,md,json,css,mjs}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,md,json,css,mjs}\"",
+    "package:sh": "bash scripts/package.sh",
+    "package:ps1": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1"
+  },
+  "devDependencies": {
+    "@biggest/config": "workspace:*",
+    "eslint": "9.39.5",
+    "eslint-config-next": "15.5.29",
+    "playwright": "1.56.1",
+    "prettier": "3.6.2",
+    "rimraf": "6.1.4",
+    "turbo": "2.5.8",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.46.4"
+  }
+}

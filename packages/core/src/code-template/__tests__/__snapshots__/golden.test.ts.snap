@@ -1,0 +1,118 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`golden snapshot > keeps the template shape stable 1`] = `
+{
+  "conflicts": [],
+  "samples": [
+    "0142-01-S",
+    "0143-01-S",
+    "0200-01-S",
+  ],
+  "space": 500n,
+}
+`;
+
+exports[`golden snapshot > produces the same 20 codes for a fixed template and seed 1`] = `
+[
+  {
+    "code": "0200-02-38",
+    "input": "0200/02/38",
+    "reparsed": true,
+  },
+  {
+    "code": "0300-02-44",
+    "input": "0300/02/44",
+    "reparsed": true,
+  },
+  {
+    "code": "0142-04-S",
+    "input": "0142/04/S",
+    "reparsed": true,
+  },
+  {
+    "code": "0143-05-XL",
+    "input": "0143/05/XL",
+    "reparsed": true,
+  },
+  {
+    "code": "0142-08-36",
+    "input": "0142/08/36",
+    "reparsed": true,
+  },
+  {
+    "code": "0201-02-S",
+    "input": "0201/02/S",
+    "reparsed": true,
+  },
+  {
+    "code": "0201-10-38",
+    "input": "0201/10/38",
+    "reparsed": true,
+  },
+  {
+    "code": "0143-01-44",
+    "input": "0143/01/44",
+    "reparsed": true,
+  },
+  {
+    "code": "0200-01-XL",
+    "input": "0200/01/XL",
+    "reparsed": true,
+  },
+  {
+    "code": "0300-06-S",
+    "input": "0300/06/S",
+    "reparsed": true,
+  },
+  {
+    "code": "0201-08-M",
+    "input": "0201/08/M",
+    "reparsed": true,
+  },
+  {
+    "code": "0142-09-42",
+    "input": "0142/09/42",
+    "reparsed": true,
+  },
+  {
+    "code": "0142-02-36",
+    "input": "0142/02/36",
+    "reparsed": true,
+  },
+  {
+    "code": "0300-08-44",
+    "input": "0300/08/44",
+    "reparsed": true,
+  },
+  {
+    "code": "0200-07-38",
+    "input": "0200/07/38",
+    "reparsed": true,
+  },
+  {
+    "code": "0142-09-38",
+    "input": "0142/09/38",
+    "reparsed": true,
+  },
+  {
+    "code": "0200-09-XL",
+    "input": "0200/09/XL",
+    "reparsed": true,
+  },
+  {
+    "code": "0201-02-S",
+    "input": "0201/02/S",
+    "reparsed": true,
+  },
+  {
+    "code": "0143-03-XL",
+    "input": "0143/03/XL",
+    "reparsed": true,
+  },
+  {
+    "code": "0143-03-44",
+    "input": "0143/03/44",
+    "reparsed": true,
+  },
+]
+`;

@@ -1,0 +1,26 @@
+{
+  "name": "@biggest/i18n",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Arabic + English dictionaries, direction helper, EGP formatters and the <DirProvider> for BIGGEST.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ar": "./src/dictionaries/ar.ts",
+    "./en": "./src/dictionaries/en.ts"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@biggest/config": "workspace:*",
+    "@types/react": "19.2.18",
+    "eslint": "9.39.5",
+    "react": "19.2.9",
+    "typescript": "5.9.3"
+  }
+}

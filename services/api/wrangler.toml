@@ -1,0 +1,30 @@
+#:schema node_modules/wrangler/config-schema.json
+
+# BIGGEST API Worker — placeholder configuration.
+#
+# This file is intentionally inert: there is no worker entry point yet and no
+# cloud account is required for this phase. When the API phase starts, point
+# `main` at ./src/index.ts and run `pnpm --filter @biggest/api dev` (wrangler
+# serves it locally on http://localhost:8787 with a local SQLite-backed D1).
+
+name = "biggest-api"
+main = "./src/index.ts"
+compatibility_date = "2026-01-15"
+compatibility_flags = ["nodejs_compat"]
+
+# Local-only for now: `wrangler dev --local` never talks to Cloudflare.
+workers_dev = true
+
+[vars]
+ENVIRONMENT = "development"
+API_VERSION = "v1"
+# The admin/store static builds are served elsewhere; list allowed origins here
+# when CORS is implemented.
+ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:3001"
+
+# Bindings are declared but not provisioned in this phase. `wrangler dev`
+# creates local stand-ins; nothing is created in a cloud account.
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "biggest"
+# database_id = "local"

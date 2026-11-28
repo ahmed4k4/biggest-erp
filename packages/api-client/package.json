@@ -1,0 +1,22 @@
+﻿{
+  "name": "@biggest/api-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Typed client contract for the BIGGEST API Worker (Hono). Skeleton only in this phase.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@biggest/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@biggest/config": "workspace:*",
+    "eslint": "9.39.5",
+    "typescript": "5.9.3"
+  }
+}

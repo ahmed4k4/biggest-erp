@@ -95,6 +95,10 @@ async function seed(): Promise<void> {
   await client.connect();
 
   await q("BEGIN");
+  // D-41: the only way past the append-only TRUNCATE guards. A session GUC set
+  // here, inside the seed's own transaction, is unreachable from an application
+  // connection.
+  await q("SELECT set_config('app.seed_mode', 'on', true)");
   try {
     /* 0. truncate ------------------------------------------------------ */
     const tables = [

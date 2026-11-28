@@ -41,10 +41,12 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "json-summary"],
-      include: ["src/code-template/**/*.ts"],
+      include: ["src/code-template/**/*.ts", "src/domain/**/*.ts"],
       exclude: [
         "src/code-template/**/__tests__/**",
+        "src/domain/**/__tests__/**",
         "src/code-template/index.ts",
+        "src/domain/index.ts",
         "src/code-template/types.ts",
       ],
       thresholds: {

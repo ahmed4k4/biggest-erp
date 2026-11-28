@@ -44,7 +44,7 @@ try {
   if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 
   # Directory names that are excluded anywhere in the tree.
-  $excludedDirs = @('node_modules', '.next', 'out', 'dist', '.turbo', '.git', 'release')
+  $excludedDirs = @('node_modules', '.next', 'out', 'dist', '.turbo', '.git', 'release', 'coverage')
 
   # File patterns that are excluded anywhere in the tree.
   $excludedFiles = @(

@@ -44,6 +44,7 @@ const suites = [
   ["helpers", join(repoRoot, "supabase", "tests", "_assert.sql")],
   ["invariants", join(repoRoot, "supabase", "tests", "invariants.sql")],
   ["rls", join(repoRoot, "supabase", "tests", "rls.sql")],
+  ["transactions", join(repoRoot, "supabase", "tests", "transactions.sql")],
 ];
 
 let failed = 0;
@@ -54,7 +55,7 @@ let passed = 0;
 const helpers = readFileSync(suites[0][1], "utf8");
 
 for (const [name, file] of suites.slice(1)) {
-  const sql = `${helpers}\n${readFileSync(file, "utf8")}`;
+  const sql = `${helpers}\n${readFileSync(file, "utf8").replace(/^\uFEFF/, "")}`;
   const result = psql(sql);
   const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
 

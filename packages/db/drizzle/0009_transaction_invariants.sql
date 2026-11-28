@@ -58,6 +58,10 @@ RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
+  -- Fixture loading is the one exception (D-41); see fn_block_truncate.
+  IF coalesce(current_setting('app.seed_mode', true), 'off') = 'on' THEN
+    RETURN coalesce(NEW, OLD);
+  END IF;
   RAISE EXCEPTION 'APPEND_ONLY_VIOLATION:%', TG_TABLE_NAME
     USING ERRCODE = 'check_violation';
 END;
@@ -161,6 +165,12 @@ DECLARE
   v_last_kind attendance_kind;
 BEGIN
   IF NEW.kind <> 'IN' THEN
+    RETURN NEW;
+  END IF;
+
+  -- A correction supersedes the event it points at; it is not a new punch, so it
+  -- must not be judged against the IN/OUT sequence (invariant 11 owns it instead).
+  IF NEW.correction_of_id IS NOT NULL THEN
     RETURN NEW;
   END IF;
 
@@ -407,11 +417,9 @@ BEGIN
       USING ERRCODE = 'check_violation';
   END IF;
 
-  IF NEW.total <> NEW.subtotal - NEW.sale_discount + NEW.tax THEN
-    RAISE EXCEPTION 'SALE_TOTAL_MISMATCH: total % but subtotal - discount + tax = %',
-      NEW.total, NEW.subtotal - NEW.sale_discount + NEW.tax
-      USING ERRCODE = 'check_violation';
-  END IF;
+  -- `total` is DERIVED, not validated: invariant 4 then holds by construction,
+  -- so no caller can restate a discount and forget the total.
+  NEW.total := NEW.subtotal - NEW.sale_discount + NEW.tax;
 
   RETURN NEW;
 END;

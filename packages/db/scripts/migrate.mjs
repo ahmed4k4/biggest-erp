@@ -49,7 +49,7 @@ async function main() {
       console.log(`  skip   ${file} (already applied)`);
       continue;
     }
-    const sql = readFileSync(join(migrationsDir, file), "utf8");
+    const sql = readFileSync(join(migrationsDir, file), "utf8").replace(/^\uFEFF/, "");
     process.stdout.write(`  apply  ${file} ... `);
     const started = Date.now();
     try {

@@ -1,4 +1,4 @@
-﻿CREATE TYPE "public"."attendance_kind" AS ENUM('IN', 'OUT');--> statement-breakpoint
+CREATE TYPE "public"."attendance_kind" AS ENUM('IN', 'OUT');--> statement-breakpoint
 CREATE TYPE "public"."attendance_status" AS ENUM('ON_TIME', 'EARLY', 'LATE', 'OVERTIME', 'EARLY_LEAVE', 'EXCUSED');--> statement-breakpoint
 CREATE TYPE "public"."cash_movement_kind" AS ENUM('CASH_SALE', 'RETURN_CASH', 'EXPENSE', 'DEPOSIT', 'WITHDRAWAL');--> statement-breakpoint
 CREATE TYPE "public"."expense_category" AS ENUM('RENT', 'UTILITIES', 'SALARIES', 'MAINTENANCE', 'SUPPLIES', 'MARKETING', 'TRANSPORT', 'OTHER');--> statement-breakpoint

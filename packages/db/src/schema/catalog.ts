@@ -15,6 +15,7 @@ import { sql } from "drizzle-orm";
 import {
   createdAt,
   deletedAt,
+  money,
   partCharsetEnum,
   partKindEnum,
   updatedAt,
@@ -130,9 +131,9 @@ export const models = pgTable(
       .notNull()
       .references(() => categories.id, { onDelete: "restrict" }),
     /** Purchase cost in piastres; null until the first receipt. */
-    costPrice: integer("cost_price"),
+    costPrice: money("cost_price"),
     /** Default sale price in piastres. Per-variant prices override this. */
-    salePrice: integer("sale_price").notNull(),
+    salePrice: money("sale_price").notNull(),
     descriptionAr: text("description_ar").notNull().default(""),
     descriptionEn: text("description_en").notNull().default(""),
     /** The image shown in listings — a `model_images.id`. FK added in 0002. */
@@ -177,6 +178,42 @@ export const modelImages = pgTable(
   (table) => [
     index("model_images_model_idx").on(table.modelId, table.ordering),
     uniqueIndex("model_images_key_uq").on(table.companyId, table.r2Key),
+  ],
+);
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * customers — the retail customer file (spec §4.11)
+ *
+ * The phone is the natural key. `phone` stores the E.164 form; `phone_raw`
+ * keeps exactly what was captured, so the three-format duplicate cases in the
+ * seed stay visible instead of being silently normalised away.
+ * ══════════════════════════════════════════════════════════════════════════ */
+export const customers = pgTable(
+  "customers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "restrict" }),
+    /** E.164, e.g. `+201012345678` — the key the dedupe rule compares. */
+    phone: varchar("phone", { length: 20 }).notNull(),
+    /** The digits exactly as typed, for audit of the normalisation rule. */
+    phoneRaw: varchar("phone_raw", { length: 32 }).notNull(),
+    fullNameAr: text("full_name_ar").notNull(),
+    fullNameEn: text("full_name_en").notNull().default(""),
+    /** Explicit duplicate marker — set when a differing-format twin is found. */
+    duplicateOf: uuid("duplicate_of"),
+    notes: text("notes"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (table) => [
+    // Fast lookup by the natural key, scoped to the tenant.
+    index("customers_company_phone_idx").on(table.companyId, table.phone),
+    index("customers_company_name_idx").on(table.companyId, table.fullNameAr),
+    index("customers_duplicate_idx").on(table.duplicateOf),
   ],
 );
 
@@ -347,6 +384,13 @@ export const variantCodeLinks = pgTable(
     templateVersion: integer("template_version").notNull(),
     /** The exact string that went on the label. */
     rawCode: text("raw_code").notNull(),
+    /**
+     * Resolved value code per part position, captured at print time, e.g.
+     * `{ "1": "0142", "2": "05", "3": "M" }`. Storing it here means
+     * `trg_prevent_value_deactivation` (invariant 3) never has to re-parse a
+     * variable-length code, and the audit trail survives a template change.
+     */
+    partCodes: jsonb("part_codes").$type<Record<string, string>>().notNull().default({}),
     printedAt: timestamp("printed_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: createdAt(),
   },
@@ -404,7 +448,7 @@ export const priceListItems = pgTable(
       .notNull()
       .references(() => variants.id, { onDelete: "cascade" }),
     /** In piastres. */
-    price: integer("price").notNull(),
+    price: money("price").notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

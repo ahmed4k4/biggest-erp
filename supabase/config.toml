@@ -1,0 +1,28 @@
+# Supabase project configuration — dev only.
+#
+# The database itself runs as a disposable `postgres:15-alpine` Docker container
+# on port 54329 (see D-21 and D-28). This file exists so `supabase`-aware tooling
+# and a future `supabase start` share one description of the project.
+# Nothing here is used by `pnpm db:*` — those talk to DATABASE_URL directly.
+
+project_id = "biggest"
+
+[api]
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 15
+
+[db.seed]
+enabled = false
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+# The application is Arabic-first and RTL.
+locale = "ar"

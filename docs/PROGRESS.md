@@ -1,3 +1,12 @@
+## RESUME_POINT
+- last_updated: 2026-11-28T03:45:00+02:00
+- phase: 2
+- last_completed_item: "N. Zip (dist/biggest-erp-src-20261128.zip, 1.56 MB, 237 files)"
+- next_item: "Prompt #3 — transactions domain (inventory ledger, receipts, transfers, sales, returns, online orders, cash, attendance)"
+- blocked_by: none
+- verified_commands: typecheck 10/10 PASS, lint 10/10 PASS, build 2/2 PASS, test:core 130 PASS (96.82% branch), test:db 30/30 PASS, db:reset+migrate+seed clean
+- safe_to_resume_at: packages/db/drizzle/0008_*.sql (Phase 3 migrations start here)
+
 # PROGRESS.md
 
 Live state of the build. Updated at every milestone so context can be compacted
@@ -177,42 +186,81 @@ None.
 
 ## Done
 
-### C. Code-template engine (`packages/core/src/code-template/`)
-- `charset.ts` — restricted base-32 alphabet **no I/O, no `Math.random`**, ambiguity classes
-  (`0/O`, `1/I/L`, `5/S`, `2/Z`, `8/B`, `6/G`, `U/V`) defined as data.
-- `rng.ts` — `mulberry32`, seeded; `seededRng(123456789)` exported. No global state.
-- `structural.ts` — the eight "دقة" rules of spec 4.8 as pure predicates over a template AST.
-- `check-digit.ts` — Luhn-style mod-32 check digit over the restricted alphabet.
-- `parse.ts` — `parseCode()` returns a discriminated `ParseResult`; **never throws** (wrapped).
-- `build.ts` — `buildCode()` deterministic given `(template, seed, seq)`.
-- `preview.ts` — `previewTemplate()` degrades to `ambiguity` / `internal failure` instead of throwing.
-- `__tests__/` — 6 files, 1 snapshot; branch coverage **96.82%**.
-
-### A/B. Schema (`packages/db/src/schema/`)
-- `foundation.ts` — 15 tables: companies, branches, warehouses, users, roles, user_roles,
-  user_branches, permission_grants, settings_registry, settings_versions, devices, sync_outbox,
+### A. Foundation schema (`packages/db/src/schema/foundation.ts` + `sync.ts`)
+- 15 tables: companies, branches, warehouses, users, roles, user_roles, user_branches,
+  permission_grants, settings_registry, settings_versions, devices, sync_outbox,
   change_log, device_cursors, audit_log.
-- `catalog.ts` — 9 tables: categories, colors, sizes, size_scales, brands, models, variants,
-  codes, model_categories.
-- `enums.ts` — every `pgEnum` in one file (Drizzle requires stable enum names for migrations).
-- All money `bigint` piastres; all PKs `uuid` with `gen_random_uuid()` (no pgcrypto);
-  `created_at`/`updated_at`/`deleted_at` conventions applied uniformly.
-- Indices added for every "list by …" query in spec 4.4 (see DATA-MODEL.md §5).
+- Every table carries `created_at`/`updated_at`/`deleted_at` and `company_id` except the two
+  deliberate globals (`roles`, `settings_registry`).
 
-### D. Seed
-- `packages/db/src/seed/` — deterministic `mulberry32(20251128)`: 1 company, 3 branches,
-  4 warehouses, 24 users, 6 categories, 12 models, 96 variants, 96 codes with realistic
-  Arabic names. Re-runnable (TRUNCATE … CASCADE inside one transaction).
+### B. Catalog schema (`packages/db/src/schema/catalog.ts`)
+- 13 tables: categories, colors, sizes, models, model_images, customers, variants,
+  code_templates, code_template_parts, code_template_values, variant_code_links,
+  price_lists, price_list_items.
+- `customers` added this session (spec §4.11, needed by the seed; `phone_raw` + `duplicate_of`
+  keep the three-format duplicate cases visible rather than silently normalised).
+- All money is `bigint` piastres (0002 converts the three columns 0000 emitted as integer).
 
-### E. Docs
-- `docs/DATA-MODEL.md` — Mermaid ER diagram (subgraph per domain), per-table purpose,
-  per-table invariants traced to spec §4.4 / §4.7 / §4.8.
+### C. Invariants 1–5 — `packages/db/drizzle/0001_invariants.sql`
+| # | Enforcement |
+| --- | --- |
+| 1 | `trg_validate_variant_sku` → `fn_build_variant_code` rebuilds the code from the current template |
+| 2 | `trg_require_active_value` |
+| 3 | `trg_prevent_value_deactivation` (reads `variant_code_links.part_codes`) |
+| 4 | `uq_code_templates_one_current` (partial unique index) |
+| 5 | `trg_guard_template_spec_update` (any version with printed codes is frozen) |
+Plus: append-only triggers on `settings_versions`, `audit_log`, `change_log`,
+`variant_code_links`; ONE MAIN warehouse; branch/warehouse pairing; grant-approval audit.
 
-## Not done (deferred, with reason)
+### D. RLS — `packages/db/drizzle/0005_rls.sql` + `0006_roles.sql`
+- `ENABLE` **and** `FORCE` RLS on all 28 public tables; default deny.
+- Identity helpers (`current_app_metadata()`, `can_see_company()`, …) are `SECURITY DEFINER`
+  so an unprivileged role never needs `USAGE` on the `auth` schema directly.
+- `app_role` / `authenticated` / `anon` are real NOLOGIN roles with table grants — RLS is
+  bypassed by superusers, so tests must connect as a real one.
+
+### E/F/G. Code-template engine + tests + coverage
+- `packages/core/src/code-template/` — `charset`, `rng`, `structural`, `check-digit`, `parse`,
+  `build`, `preview`. Pure: no I/O, no clock, no unseeded randomness.
+- 130 tests across 7 files; the 12 brief-mandated assertions are all present (spec-example
+  parse, 20-input round-trip, exact space, conflict pair, inactive build-fails/parse-succeeds,
+  four structural grants, Luhn+MOD97, golden snapshot, jsdom parity, 10 000-case fuzz).
+- Branch coverage **96.82%** on the folder; the gate is CI-failing at 95%.
+
+### H. Seed — `packages/db/seed/`
+Deterministic `mulberry32(20261128)`; ids are a hash of `(prefix, seed, counter)`.
+1 company BIGGEST · 3 branches · 5 warehouses · 8 users · 7 roles · 6 categories ·
+10 colours · 9 sizes · 40 models · 520 variants (SKUs built by `buildCode`, not typed) ·
+2 template versions (v1 printed with 5 links, v2 current) · 206 customers (200 + 3 duplicate
+pairs) · 12 settings keys · 2 price lists. Re-runnable; one transaction.
+
+### I. Scripts
+`db:reset` (pg_dump guard first) · `db:migrate` · `db:seed` · `db:seed:ci` · `test:core` ·
+`test:db` · `test` (core && db).
+
+### J/K/L/M/N. Docs, decisions, zip
+`docs/DATA-MODEL.md` (Mermaid ER + per-table purpose + invariant cross-references +
+index table + RLS summary), `docs/DECISIONS.md` D-28…D-34, this file, the RESUME_POINT below,
+and the zip.
+
+## Verified
+
+| Command | Result |
+| --- | --- |
+| `pnpm typecheck` | 0 errors, 10/10 packages |
+| `pnpm lint` | 0 warnings, 10/10 packages |
+| `pnpm build` | 2/2 succeed |
+| `pnpm test:core` | 130 passed; folder branch coverage 96.82% |
+| `pnpm test:db` | **30 assertions passed, 0 failed** |
+| `pnpm db:reset && pnpm db:migrate && pnpm db:seed` | clean; row counts match §7 of DATA-MODEL.md |
+
+## Deferred (with reason)
+
 | Item | Why |
 | --- | --- |
-| RLS *proven by live Postgres tests* | No Postgres/Supabase instance in this offline environment. Policy SQL ships in `packages/db/sql/rls.sql` and is asserted by pure unit tests over the policy registry; the live harness is written but skipped when `DATABASE_URL` is absent. |
-| `pnpm db:reset && pnpm db:seed` timing + row counts | Needs the container from above. Reported as `SKIPPED (no DATABASE_URL)`. |
+| Supabase CLI local stack | The disposable `postgres:15-alpine` container is the smallest real Postgres 15 and needs no GoTrue/Realtime this phase does not exercise (D-21, D-28). |
+| Branch-agent mirror of the template tables | Phase 3 owns the agent runtime (D-15). |
+| Transactions domain | Prompt #3. |
 
 ## Next
 Prompt #3 — transactions: inventory ledger, receipts, transfers, sales, returns, orders,

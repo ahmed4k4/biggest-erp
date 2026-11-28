@@ -536,3 +536,132 @@ would make `db:seed` slow for no benefit on demo data.
 **Consequences.** The salt is derived from the seed too, which is acceptable
 *because these are demo credentials* — noted explicitly in the seed file and in
 DATA-MODEL.md so nobody copies the pattern into production.
+
+---
+
+## D-28 · Supabase-local vs `DATABASE_URL`: plain Postgres 15 in a container
+
+**Decision.** The migrations, RLS policies and tests run against a single
+`postgres:15-alpine` container (`biggest-db`, port 54329) through `DATABASE_URL`.
+`supabase/config.toml` exists so the project is describable, but the CLI stack is
+not started this phase.
+
+**Alternatives.** `supabase start` (several containers, ~2 GB, GoTrue + Realtime +
+Storage); the machine's PostgreSQL 18 service (credentials not available).
+
+**Why.** RLS correctness depends on minimal reproduction: a real Postgres 15, a
+real non-superuser role, and nothing else in the way. The `auth` schema is
+shimmed by `0003_auth_shim.sql` so `auth.jwt()` returns
+`current_setting('request.jwt.claims')` — the same call the Supabase policies
+make, so the policy text is identical on both platforms.
+
+**Session evidence.** The container was already running and its `biggest`
+database was empty (0 tables) when the session resumed, which made the reset
+trivially safe; `db:reset` still took a `pg_dump` first (see D-30).
+
+---
+
+## D-29 · Customers live in `catalog.ts`, not their own file
+
+**Decision.** `customers` is declared in `packages/db/src/schema/catalog.ts`.
+
+**Why.** An attempt to split it into `customers.ts` was made and reverted within
+the same session: the table has no dependency on anything in `catalog.ts` beyond
+`companies`, and a fourth schema file for one table fragments the export surface
+for no benefit. `catalog.ts` already reads as "what the brand sells and to whom".
+
+---
+
+## D-30 · `db:reset` is guarded by a dump, and refuses remote hosts
+
+**Decision.** `reset.mjs` runs `pg_dump` to `dist/db-before-reset-*.sql` whenever
+the target database has any tables, and aborts if the dump fails. It refuses a
+non-local host unless `ALLOW_REMOTE_RESET=1`.
+
+**Why.** The resume brief forbids a destructive reset without a backup. Encoding
+that in the script rather than in a checklist means it cannot be skipped under
+time pressure. It fired correctly during this session: the second reset wrote a
+dump of the seeded 27-table database before dropping it.
+
+---
+
+## D-31 · RLS identity helpers are `SECURITY DEFINER`
+
+**Decision.** `current_app_metadata()`, `current_company_id()`, `current_role_code()`,
+`is_owner()`, `is_super_admin()`, `is_sys_admin()`, `is_device()`,
+`current_branch_ids()`, `can_see_company()`, `can_see_branch()` are
+`SECURITY DEFINER SET search_path = public, auth`.
+
+**Alternatives.** Plain `STABLE` functions; granting every client role `USAGE ON
+SCHEMA auth`.
+
+**Why.** The first live run failed with `permission denied for schema auth`:
+Postgres inlines a simple SQL function and resolves its body as the *caller*, so
+`anon` needed direct `auth` access. `SECURITY DEFINER` keeps the privilege where
+it belongs — the definitions are read-only and take their input solely from
+`auth.jwt()`, so the escalation surface is nil. `auth.jwt()` itself is still
+granted to `authenticated`/`anon` for completeness.
+
+**Test helper note.** `test.raises()` is deliberately **not** `SECURITY DEFINER`;
+making it so would have let it bypass RLS and silently invalidate every negative
+assertion.
+
+---
+
+## D-32 · "Refused" in RLS means error *or* zero rows
+
+**Decision.** The `variant_code_links` UPDATE assertion (`RLS f`) passes when the
+statement raises **or** when it affects 0 rows.
+
+**Why.** Default deny has two legitimate shapes: no matching policy raises
+`insufficient_privilege`, while a policy whose `USING` clause matches nothing
+reports `UPDATE 0`. Both leave every printed code untouched, which is the
+invariant. Asserting only the exception would have been a false failure — and
+did fail on the first run.
+
+---
+
+## D-33 · Invariant 5 protects every version with printed codes, not just the current one
+
+**Decision.** `trg_guard_template_spec_update` freezes `spec` on **any** template
+version that has rows in `variant_code_links`, current or not.
+
+**Why.** The first implementation also required `OLD.is_current`. The live test
+caught it: the seed's five printed links belong to v1, which is no longer current,
+so editing v1's spec succeeded. Spec rule 6 is "a printed code is never
+re-interpreted" — a label on a garment in the shop does not care which version is
+current today.
+
+**Consequence.** The safe window to change a spec is a version with no printed
+codes yet, which is exactly the version-bump flow the spec describes.
+
+---
+
+## D-34 · The seed's current template is structurally derivable
+
+**Decision.** The seed's v2 template has the same three parts as v1 (a version
+bump for new values); a template carrying a SEASON or CATEGORY part is exercised
+only by the engine tests.
+
+**Why.** Variant invariant 1 rebuilds the code from `(model, colour, size)`.
+A SEASON part is not a column on `variants`, so `fn_build_variant_code` cannot
+resolve it and correctly returns NULL — which the trigger then rejects. The first
+seed attempt used a season-bearing v2 and every variant insert failed, which is
+the trigger working as designed. A season-bearing template needs a variant-level
+season column, and that is a Phase-3 decision once orders exist.
+
+---
+
+## D-35 · Check-digit algorithm choice for printed SKUs
+
+**Decision.** `appendCheckDigit(body, algo = 'LUHN')`; MOD97 is available and
+tested but not used on the seeded SKUs.
+
+**Why.** LUHN catches every single-digit typo and most transpositions, which is
+what a human entering a SKU into a terminal actually produces. MOD97 is the right
+choice the moment the body contains letters that must not be transposed (season
+codes), so it ships alongside rather than being bolted on later.
+
+**Consequence.** The check digit is a separate returned field, never embedded in
+`variants.sku` — spec rule 8 — so a printed label and a stored code can never
+disagree about where the body ends.

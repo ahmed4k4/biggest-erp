@@ -814,3 +814,32 @@ table and cannot be derived inside a header trigger.
 **Consequence.** The invoice number, the subtotal and the lines are the inputs;
 `total` is output. That is also the right shape for the ETA e-invoice, which must
 report a total the system computed rather than one a client supplied.
+
+---
+
+## D-43 · RLS must be re-applied to every table a later migration creates
+
+**Decision.** `0011_transaction_rls.sql` enables `FORCE ROW LEVEL SECURITY` and
+adds policies for the 18 Phase-3 tables.
+
+**What went wrong.** `0005_rls.sql` loops over `pg_tables` *at the moment it runs*,
+which is the correct way to make "every table" true once. But Phase 3 then created
+17 tables that the loop never saw. They had no RLS at all — and because the tables
+are owned by the connection the app uses for admin work, an owner-bypass was the
+real risk, not merely a missing policy.
+
+**Why the tests did not catch it on the first run.** They did, eventually: the
+Phase-2 `RLS d` assertion ("anon SELECT is 0 on every public table") enumerates
+`pg_tables` itself, so it covered the new tables the moment they existed — and it
+failed. That is the argument for writing assertions that enumerate the catalogue
+rather than a hand-maintained list.
+
+**Rule going forward.** Any migration that creates a table must, in the same
+migration, enable RLS and add its policies — or `pnpm test:db` will fail on the
+anon assertion. A table with no policy is not "secure by default" in a useful
+sense: it is invisible to the app and unprotected against the owner.
+
+**Consequence.** The ledger and `attendance_events` are SELECT-only for every
+role; writes come from triggers or from a device INSERT policy. `invoice_counters`
+has RLS with no policy at all, reachable only through `next_invoice_seq()`
+(SECURITY DEFINER).

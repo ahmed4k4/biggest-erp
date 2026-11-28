@@ -343,7 +343,9 @@ exactly one place (neither warehouse, D-38); append-only has one documented bypa
 **Defects found and fixed this phase:** sale totals validated instead of derived
 (D-42); invariant 5 missing the `PARTIALLY_RECEIVED` alignment with the core copy;
 corrections wrongly subject to the double-IN rule; 19 unindexed FKs; a lead-of-two
-invoice sequence that could collide across devices.
+invoice sequence that could collide across devices; **all 17 Phase-3 tables shipped
+without RLS policies** — caught by the Phase-2 suite on the first full run after the
+new tables existed, fixed in `0011_transaction_rls.sql` (D-43).
 
 ## Deferred (with reason)
 

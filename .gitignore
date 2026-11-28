@@ -35,3 +35,7 @@ Thumbs.db
 *.sqlite3
 *.db
 apps/branch-agent/release/
+
+# test coverage output
+coverage/
+**/coverage/

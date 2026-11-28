@@ -83,6 +83,20 @@ export const SETTINGS = [
   { key: "sync.batch_size", level: "FREE", type: "integer", value: 100 },
   { key: "attendance.grace_minutes", level: "FREE", type: "integer", value: 10 },
   { key: "brand.logo", level: "FREE", type: "string", value: "brand/logo.webp" },
+
+  // ---- Phase 3 (transactions domain) --------------------------------------
+  { key: "inventory.offline_sale_allowance", level: "NEEDS_GRANT", type: "integer", value: 0 },
+  { key: "inventory.costing_method", level: "FREE", type: "enum", value: "moving_average" },
+  { key: "sales.invoice_number_format", level: "OWNER_ONLY", type: "string", value: "{branch}-{device}-{seq:06d}" },
+  { key: "sales.max_cashier_discount_pct", level: "NEEDS_GRANT", type: "integer", value: 10 },
+  { key: "sales.return_window_days", level: "FREE", type: "integer", value: 14 },
+  { key: "transfers.require_approval", level: "FREE", type: "boolean", value: true },
+  { key: "attendance.late_grace_minutes", level: "FREE", type: "integer", value: 10 },
+  { key: "attendance.early_leave_grace_minutes", level: "FREE", type: "integer", value: 10 },
+  { key: "attendance.points_in_late", level: "OWNER_ONLY", type: "integer", value: -2 },
+  { key: "attendance.points_in_on_time", level: "OWNER_ONLY", type: "integer", value: 1 },
+  { key: "attendance.points_out_early", level: "OWNER_ONLY", type: "integer", value: -2 },
+  { key: "cashbox.close_requires_zero_diff", level: "NEEDS_GRANT", type: "boolean", value: false },
 ] as const;
 
 /* ──────────────────────────────── templates ─────────────────────────────── */

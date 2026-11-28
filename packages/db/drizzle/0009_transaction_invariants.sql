@@ -668,6 +668,8 @@ BEGIN
     FROM online_order_reservations
    WHERE variant_id = NEW.variant_id AND warehouse_id = NEW.warehouse_id;
 
+  -- `v_reserved` nets releases (negative rows) against reservations, so it is the
+  -- outstanding claim, not the gross one.
   v_available := v_on_hand - v_reserved;
 
   IF NEW.reserved_qty > v_available THEN

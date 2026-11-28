@@ -20,6 +20,7 @@
     "db:migrate": "node packages/db/scripts/migrate.mjs",
     "db:seed": "pnpm -C packages/db exec tsx seed/index.ts",
     "db:seed:ci": "node scripts/seed-ci.mjs",
+    "db:seed:tx": "pnpm -C packages/db exec tsx seed/transactions.ts",
     "test:core": "pnpm --filter @biggest/core test",
     "test:db": "node packages/db/scripts/test-db.mjs",
     "test": "pnpm run test:core && pnpm run test:db",

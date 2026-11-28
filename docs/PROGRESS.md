@@ -1,11 +1,11 @@
 ## RESUME_POINT
-- last_updated: 2026-11-28T03:45:00+02:00
-- phase: 2
-- last_completed_item: "N. Zip (dist/biggest-erp-src-20261128.zip, 1.56 MB, 237 files)"
-- next_item: "Prompt #3 — transactions domain (inventory ledger, receipts, transfers, sales, returns, online orders, cash, attendance)"
+- last_updated: 2026-11-28T06:40:00+02:00
+- phase: 3
+- last_completed_item: "F. DATA-MODEL + DECISIONS D-36..D-42 + 0010 FK index sweep"
+- next_item: "I/J. final gates, phase3-done tag, zip"
 - blocked_by: none
-- verified_commands: typecheck 10/10 PASS, lint 10/10 PASS, build 2/2 PASS, test:core 130 PASS (96.82% branch), test:db 30/30 PASS, db:reset+migrate+seed clean
-- safe_to_resume_at: packages/db/drizzle/0008_*.sql (Phase 3 migrations start here)
+- verified_commands: typecheck 10/10, lint 10/10, build 2/2, test:core 150 PASS (97.36% branch, domain 100%), test:db 89/89, db:seed:tx deterministic
+- safe_to_resume_at: docs/PROGRESS.md (reporting only)
 
 # PROGRESS.md
 
@@ -265,3 +265,94 @@ and the zip.
 ## Next
 Prompt #3 — transactions: inventory ledger, receipts, transfers, sales, returns, orders,
 cash, attendance. Blocked on nothing.
+
+---
+
+# Phase 3 — Transactions domain
+
+**Status:** complete and verified.
+
+## Done
+
+### A. Schema — `packages/db/src/schema/transactions/`
+17 tables across six files, generated into `0008_transactions.sql`:
+`inventory.ts` (ledger + receipts) · `transfers.ts` (7-state) · `sales.ts` (sales,
+lines, returns) · `orders.ts` (online orders + reservations) · `cash.ts`
+(cashboxes, sessions, movements, expenses) · `attendance.ts` · plus
+`invoice_counters` from `0009`.
+
+### B/C. The fifteen invariants — `0009_transaction_invariants.sql`
+| # | Trigger / function |
+| --- | --- |
+| 1 | `trg_inventory_movements_append_only` + `_no_truncate` |
+| 2 | `trg_sales_no_delete` + CHECK `sales_cancel_complete` |
+| 3 | `trg_sale_post_ledger` (POSTED→CANCELLED posts `CANCEL_SALE`) |
+| 4 | `trg_sale_lines_sync_totals` + `trg_sales_totals_guard` (total is derived, D-42) |
+| 5 | `trg_sale_post_stock_guard` + `fn_check_stock_available` |
+| 6 | `trg_sales_client_uuid_idempotent` (returns NULL → silent skip) |
+| 7 | `trg_transfer_state_guard` |
+| 8 | CHECK `transfer_lines_received_lte_sent` |
+| 9 | `trg_transfer_requires_received_line` |
+| 10 | `trg_attendance_events_append_only` + `_no_truncate` + both-clocks CHECK |
+| 11 | `trg_attendance_correction_guard` + CHECK |
+| 12 | `trg_attendance_no_double_in` |
+| 13 | `trg_reservation_guard` (advisory xact lock) |
+| 14 | `close_cashbox_session()` + `trg_cashbox_close_guard` |
+| 15 | CHECKs + `expense_category` enum |
+
+### D. Tests — `supabase/tests/transactions.sql`
+59 assertions: every invariant has POSITIVE and NEGATIVE cases; the 6 allowed and
+5 forbidden transfer transitions; D-37 invoice collision-freedom (10,000 calls,
+3 devices, 0 collisions).
+
+### E. Settings
+The 12 Phase-3 keys are seeded alongside the Phase-2 twelve (24 total).
+
+### G. `db:seed:tx`
+30 days ending 2026-11-27, deterministic: 1,260 sales (5% cancelled), 90 cashbox
+sessions closed with zero difference, 6,068 ledger rows, 3 transfers (RECEIVED,
+IN_TRANSIT, DRAFT), 4 online orders, attendance for every working day. Re-runnable;
+identical fingerprint across runs.
+
+### H. `@biggest/core` additions
+`domain/invoice-number.ts`, `domain/transfer-state.ts` — pure, no clock, no I/O;
+17 tests; **domain folder 100% statements/branches/functions/lines**.
+
+## Verified
+
+| Command | Result |
+| --- | --- |
+| `pnpm typecheck` | 0 errors, 10/10 |
+| `pnpm lint` | 0 warnings, 10/10 |
+| `pnpm build` | 2/2 |
+| `pnpm test:core` | 150 passed; 97.36% branch aggregate; domain 100% |
+| `pnpm test:db` | **89 assertions passed** (30 Phase 2 + 59 Phase 3) |
+| `db:reset && db:migrate && db:seed` | clean; Phase-2 row counts unchanged |
+| `pnpm db:seed:tx` | deterministic; fingerprint stable |
+
+## Review gate (three critics)
+
+**A. Data** — found 19 unindexed FKs; all indexed in `0010`. Zero remain.
+**B. Correctness** — cancel-sale traced end to end (100 → 95 → 100, rows
+`SALE -3`, `SALE -2`, `CANCEL_SALE 5`); every invariant 1–15 has a trigger and an
+assertion.
+**C. Architecture** — invoice numbering proven under a row lock; "in transit" is in
+exactly one place (neither warehouse, D-38); append-only has one documented bypass
+(the seed-mode GUC, D-41), unreachable from an application connection.
+
+**Defects found and fixed this phase:** sale totals validated instead of derived
+(D-42); invariant 5 missing the `PARTIALLY_RECEIVED` alignment with the core copy;
+corrections wrongly subject to the double-IN rule; 19 unindexed FKs; a lead-of-two
+invoice sequence that could collide across devices.
+
+## Deferred (with reason)
+
+| Item | Why |
+| --- | --- |
+| Season-bearing variant templates | D-36: no template contains a SEASON part today; the column is a Phase-5 product decision. |
+| `v_stock_on_hand` materialised view | 6k rows sum instantly; a cache would be a second truth (D-39). |
+| ETA e-invoice submission | Fields exist on `sales`; the connector is Phase 5 (§4.13). |
+
+## Next
+
+Prompt #4 — API worker: auth, RBAC, grants, sync endpoints.

@@ -129,3 +129,86 @@ export const partKindEnum = pgEnum("code_part_kind", [
 
 /** Character class a code part accepts (spec §4.8 rule 2). */
 export const partCharsetEnum = pgEnum("code_part_charset", ["A", "N", "AN"]);
+
+/* ------------------------------------------------- phase 3 enums (0008) ----- */
+
+/** Why a stock quantity moved (spec §4.4, §4.12, §4.13). */
+export const inventoryMovementReasonEnum = pgEnum("inventory_movement_reason", [
+  "STOCK_RECEIPT",
+  "SALE",
+  "CANCEL_SALE",
+  "RETURN",
+  "TRANSFER_OUT",
+  "TRANSFER_IN",
+  "ORDER_RESERVE",
+  "ORDER_RELEASE",
+  "ADJUSTMENT",
+  "COUNT",
+]);
+
+/** Transfer lifecycle — seven states (Phase 3 invariant 7). */
+export const transferStateEnum = pgEnum("transfer_state", [
+  "DRAFT",
+  "APPROVED",
+  "PREPARING",
+  "IN_TRANSIT",
+  "PARTIALLY_RECEIVED",
+  "RECEIVED",
+  "CANCELLED",
+]);
+
+/** Sale lifecycle. Cancellation is a state, never a delete (invariant 2). */
+export const saleStateEnum = pgEnum("sale_state", ["POSTED", "CANCELLED"]);
+
+/** How a customer paid (spec §4.14 «دفع (نقدي أو تحويل أو إنستاباي)»). */
+export const paymentMethodEnum = pgEnum("payment_method", [
+  "CASH",
+  "CARD",
+  "TRANSFER",
+  "INSTAPAY",
+  "CREDIT",
+]);
+
+/** Online order lifecycle (spec §4.12). */
+export const onlineOrderStateEnum = pgEnum("online_order_state", [
+  "PENDING",
+  "CONFIRMED",
+  "PACKED",
+  "SHIPPED",
+  "DELIVERED",
+  "CANCELLED",
+]);
+
+/** Cash movements inside a session (invariant 14). */
+export const cashMovementKindEnum = pgEnum("cash_movement_kind", [
+  "CASH_SALE",
+  "RETURN_CASH",
+  "EXPENSE",
+  "DEPOSIT",
+  "WITHDRAWAL",
+]);
+
+/** Expense buckets — a fixed enum, never free text (invariant 15). */
+export const expenseCategoryEnum = pgEnum("expense_category", [
+  "RENT",
+  "UTILITIES",
+  "SALARIES",
+  "MAINTENANCE",
+  "SUPPLIES",
+  "MARKETING",
+  "TRANSPORT",
+  "OTHER",
+]);
+
+/** IN / OUT; a correction carries the kind of the event it corrects. */
+export const attendanceKindEnum = pgEnum("attendance_kind", ["IN", "OUT"]);
+
+/** The colour buckets of spec §4.9 — the points live in settings. */
+export const attendanceStatusEnum = pgEnum("attendance_status", [
+  "ON_TIME",
+  "EARLY",
+  "LATE",
+  "OVERTIME",
+  "EARLY_LEAVE",
+  "EXCUSED",
+]);

@@ -665,3 +665,152 @@ codes), so it ships alongside rather than being bolted on later.
 **Consequence.** The check digit is a separate returned field, never embedded in
 `variants.sku` — spec rule 8 — so a printed label and a stored code can never
 disagree about where the body ends.
+
+---
+
+# Phase 3 — the transactions domain
+
+## D-36 · Season-bearing code templates: deferred to Phase 5, with the reason it is safe
+
+**Decision.** No `variants.season_id` column is added in Phase 3. A template with a
+`SEASON` part remains unsupported for *variant* SKUs and is deferred to Phase 5
+(branch agent), recorded here and in PROGRESS.md.
+
+**Why it is safe to defer.** Variant invariant 1 rebuilds the SKU from
+`(model, colour, size)` using the current template. A `SEASON` part is not derivable
+from a `variants` row, so `fn_build_variant_code` returns NULL and the trigger
+rejects the insert — which is what happened during the Phase-2 seed and is the
+trigger doing its job. The current seeded templates (v1 and v2) have exactly three
+parts: MODEL, COLOR, SIZE. No template in the database today contains a SEASON
+part, so **no data is blocked by this decision**.
+
+**Why not option (a).** Adding `variants.season_id` is not a small change: it makes
+"variant identity" season-dependent, which changes the uniqueness rule
+(`model × colour × size` → `model × colour × size × season`), the price-list
+lookup, and every stock query. That is a product decision (does the same shirt in
+two seasons share stock?) that belongs with the orders domain, not with a schema
+migration made to close a P2.
+
+**Trigger to revisit.** The first template that declares a SEASON part. At that
+point: add the column, extend `BuildInput.extra`, extend `fn_build_variant_code`,
+and add a test that a season-bearing template round-trips.
+
+---
+
+## D-37 · Invoice numbering: a counter row per (branch, device), taken under `FOR UPDATE`
+
+**Decision.** `invoice_counters(branch_id, device_id, next_seq)` plus
+`next_invoice_seq(branch, device)`, which upserts the row and advances it with
+`UPDATE ... RETURNING next_seq - 1`. The lock serialises concurrent callers; the
+`INSERT ... ON CONFLICT DO NOTHING` makes the very first call for a device safe.
+
+**Alternatives rejected.**
+
+- **(a) One Postgres sequence per (branch, device).** A sequence cannot be created
+  inside the transaction that needs it without taking a lock on the catalogue, and
+  a lazily created sequence leaks an object per device forever. It also cannot be
+  reset with the branch's data.
+- **(b) A single global sequence.** Explicitly forbidden by the brief and wrong for
+  the domain: two offline devices would interleave, and each branch's invoice
+  numbers would have holes — a tax-audit problem in Egypt (§4.13).
+
+**Collision-freedom.** 10,000 allocations round-robin across three devices produce
+10,000 distinct `(device, seq)` pairs — assertion `D37 POSITIVE: zero (device, seq)
+collisions across 3 devices` in `supabase/tests/transactions.sql`. The proof is a
+real concurrent-capable path: the `FOR UPDATE` lock is what makes it hold under
+two writers, not merely in a single-threaded test.
+
+**Formatting is separate.** `formatInvoiceNumber()` in `@biggest/core` turns
+`(branch, device, seq)` into the printed string from
+`sales.invoice_number_format`; it allocates nothing, so the same three numbers can
+be rendered differently per branch without touching the counter.
+
+---
+
+## D-38 · "In transit" stock is in neither warehouse
+
+**Decision.** `IN_TRANSIT` posts `TRANSFER_OUT` against the source and nothing
+against the destination. `RECEIVED` posts `TRANSFER_IN` against the destination.
+
+**Alternatives.** A virtual `IN_TRANSIT` warehouse that both sides post through.
+
+**Why.** The virtual warehouse is a second place stock can be, and every report
+then has to remember to include it — the classic "we have 40 units somewhere" bug.
+Debiting the source at ship is also the honest answer to "can this branch sell it?":
+it cannot, it is on a truck. The window where the goods are in neither warehouse is
+real, bounded, and visible as a transfer in `IN_TRANSIT`.
+
+**Consequence.** `SUM(qty)` over the ledger is the complete stock picture; nothing
+is off-ledger. A transfer stuck in transit shows as missing from both ends, which
+is exactly what an operator needs to chase.
+
+---
+
+## D-39 · There is no `stock_levels` table
+
+**Decision.** On-hand is `SUM(inventory_movements.qty)` per `(variant, warehouse)`,
+exposed as `fn_on_hand()`. No cached level column exists.
+
+**Why.** A cache and a ledger are two truths, and the moment they disagree nobody
+knows which to believe. The ledger is append-only and small (6,068 rows for 30 days
+of a three-branch chain), so the aggregate is instant. If a report ever needs it, a
+*materialised view* is derived and rebuildable — not an independently writable
+column.
+
+---
+
+## D-40 · Attendance points are denormalised at write time
+
+**Decision.** `attendance_events.points` stores the value computed from
+`attendance.points_*` at the moment of the punch.
+
+**Why.** Points are configurable (spec §4.9: the owner may make red −3 or green
++0.5). If points were computed on read, changing the scheme would silently rewrite
+every past month's report. Storing them freezes what the employee was actually
+scored under, which is what a payroll dispute needs.
+
+**Consequence.** A retroactive correction is a new correcting event, never an edit
+— which invariant 10 already requires.
+
+---
+
+## D-41 · Append-only has exactly one bypass: a seed-mode session GUC
+
+**Decision.** `fn_inventory_movements_append_only`, `fn_block_truncate` and the
+attendance equivalent return early when `current_setting('app.seed_mode') = 'on'`.
+The seed and the test fixtures set that GUC inside their own transaction. Nothing
+else ever does.
+
+**Why a bypass exists at all.** `db:seed` must be re-runnable, and it truncates the
+transaction tables. Without an escape hatch the append-only rule would make the seed
+impossible to run twice — which is worse than the bypass, because an un-runnable
+seed gets "fixed" by deleting the guard.
+
+**Why it is not an owner-bypass hole.** It is a *session* setting, not a privilege:
+an application connection never sets it, and a `SECURITY DEFINER` function that
+did would be a visible code change. The negative assertions I1 and I10 run without
+the GUC and still raise, which is the proof that the guard is real for every normal
+path.
+
+**Alternatives rejected.** A `TRUNCATE` privilege granted only to the owner — the
+owner is the role the seed uses, so that would also open the hole for every admin
+action run as owner. A separate "seed database" — more moving parts for the same
+guarantee.
+
+---
+
+## D-42 · `sales.total` is derived in a trigger, not validated
+
+**Decision.** `trg_sales_totals_guard` *assigns* `NEW.total := subtotal −
+sale_discount + tax` rather than raising when it disagrees.
+
+**Why.** The first implementation validated. The live test caught the consequence:
+a caller changing a discount had to also restate the total, and a caller that
+forgot got an error for doing the obvious thing. Deriving makes invariant 4 true by
+construction — there is no reachable state where `total` is wrong. `subtotal` is
+still *validated* against `Σ line_total`, because that sum belongs to a different
+table and cannot be derived inside a header trigger.
+
+**Consequence.** The invoice number, the subtotal and the lines are the inputs;
+`total` is output. That is also the right shape for the ETA e-invoice, which must
+report a total the system computed rather than one a client supplied.

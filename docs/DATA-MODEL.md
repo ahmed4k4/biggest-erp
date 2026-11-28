@@ -184,3 +184,128 @@ Expected row counts for the full seed:
 | variant_code_links | 5                                   |
 | customers          | 206 (200 + 3 duplicate-phone pairs) |
 | settings_registry  | 12                                  |
+
+---
+
+# Phase 3 — the transactions domain
+
+The physical side of the ERP: stock, money and time. The organising rule is that
+**every quantity and every piastre has an explanation in a row**. There is no
+mutable "stock level" column and no "total" that is not derived.
+
+```mermaid
+erDiagram
+  WAREHOUSES ||--o{ INVENTORY_MOVEMENTS : "stores"
+  VARIANTS ||--o{ INVENTORY_MOVEMENTS : "moved"
+  STOCK_RECEIPTS ||--o{ STOCK_RECEIPT_LINES : contains
+  STOCK_RECEIPT_LINES ||--o{ INVENTORY_MOVEMENTS : posts
+
+  TRANSFERS ||--o{ TRANSFER_LINES : contains
+  TRANSFERS ||--o{ INVENTORY_MOVEMENTS : "TRANSFER_OUT / TRANSFER_IN"
+
+  SALES ||--o{ SALE_LINES : contains
+  SALES ||--o{ INVENTORY_MOVEMENTS : "SALE / CANCEL_SALE"
+  SALES ||--o{ RETURN_DOCUMENTS : "returned by"
+  RETURN_DOCUMENTS ||--o{ RETURN_LINES : contains
+  SALE_LINES ||--o{ RETURN_LINES : "refunded"
+
+  ONLINE_ORDERS ||--o{ ONLINE_ORDER_LINES : contains
+  ONLINE_ORDER_LINES ||--o{ ONLINE_ORDER_RESERVATIONS : holds
+  ONLINE_ORDER_RESERVATIONS ||--o{ ONLINE_ORDER_RESERVATIONS : releases
+
+  CASHBOXES ||--o{ CASHBOX_SESSIONS : "opened"
+  CASHBOX_SESSIONS ||--o{ CASH_MOVEMENTS : records
+  CASHBOX_SESSIONS ||--o{ EXPENSES : pays
+  SALES ||--o{ CASH_MOVEMENTS : "CASH_SALE"
+
+  USERS ||--o{ ATTENDANCE_EVENTS : punches
+  ATTENDANCE_EVENTS ||--o{ ATTENDANCE_EVENTS : corrects
+
+  BRANCHES ||--o{ INVOICE_COUNTERS : numbers
+  DEVICES ||--o{ INVOICE_COUNTERS : numbers
+```
+
+## 1. The ledger is the stock truth
+
+`inventory_movements` is the single writable source of stock. On-hand is
+`SUM(qty)` over `(variant_id, warehouse_id)` — `fn_on_hand()`. A cached level
+would be a second truth that could disagree with the first; the materialised view
+in §6 is a read optimisation, derived and rebuildable.
+
+| Reason | Sign | Posted by |
+| --- | --- | --- |
+| `STOCK_RECEIPT` | + | the receipt import |
+| `SALE` | − | `trg_sale_lines_post_on_insert`, or `trg_sale_post_ledger` on a POSTED → POSTED path |
+| `CANCEL_SALE` | + | `trg_sale_post_ledger` on POSTED → CANCELLED (invariant 3) |
+| `RETURN` | + | the return document |
+| `TRANSFER_OUT` | − | `trg_transfer_post_ledger` at `IN_TRANSIT` |
+| `TRANSFER_IN` | + | `trg_transfer_post_ledger` at `RECEIVED` |
+| `ORDER_RESERVE` / `ORDER_RELEASE` | ± | reserved, not moved — see `online_order_reservations` |
+| `ADJUSTMENT` / `COUNT` | ± | an explicit correction with a note |
+
+**In transit is in neither warehouse.** At `IN_TRANSIT` the source falls and the
+destination is untouched; at `RECEIVED` the destination rises. One place at every
+instant — never two, never zero (D-38).
+
+## 2. New tables
+
+| Table | Purpose | FKs (all indexed) | Notable constraints |
+| --- | --- | --- | --- |
+| `inventory_movements` | APPEND-ONLY stock ledger | company, warehouse, variant, device | `qty <> 0`; `client_uuid` unique; UPDATE/DELETE/TRUNCATE refused |
+| `stock_receipts` | goods received from a supplier | company, warehouse, user, device | `(company, reference)` unique; `client_uuid` unique |
+| `stock_receipt_lines` | one variant per receipt | company, receipt, variant | `qty > 0`; `unit_cost >= 0` |
+| `transfers` | seven-state warehouse transfer | company, source, destination, 3 users, device | distinct warehouses; cancel needs a reason |
+| `transfer_lines` | what moves | company, transfer, variant | `0 <= qty_received <= qty_sent`; `qty_sent > 0` |
+| `sales` | the invoice | company, branch, warehouse, device, cashier, customer, cancelled_by | `(branch, device, invoice_seq)` unique; `client_uuid` unique; cancelled needs 3 fields |
+| `sale_lines` | what was sold | company, sale, variant | `qty > 0`; `line_total = qty*price − discount` |
+| `return_documents` | a return or exchange | company, branch, sale, created_by, device, self | `(company, reference)` unique |
+| `return_lines` | what came back | company, return, sale_line, variant | `qty > 0` |
+| `online_orders` | a web order | company, branch, customer | `(company, order_number)` unique |
+| `online_order_lines` | order contents | company, order, variant | `qty > 0`; `line_total = qty*price` |
+| `online_order_reservations` | signed availability claim | company, order, line, warehouse, variant, self | `reserved_qty <> 0`; release must name its origin |
+| `cashboxes` | a physical drawer | company, branch | `(branch, name)` unique |
+| `cashbox_sessions` | one shift | company, cashbox, branch, 2 users | one open session per cashbox (partial unique) |
+| `cash_movements` | money in/out of a session | company, session, sale, user, device | `amount > 0`; `(sale_id, kind)` unique |
+| `expenses` | an expense paid from the drawer | company, session, user, device | `amount > 0`; note ≥ 3 chars |
+| `attendance_events` | APPEND-ONLY punch record | company, branch, user, device, approver, self | both clocks NOT NULL; correction needs reason + approver |
+| `invoice_counters` | per-device invoice sequence | branch, device | `(branch, device)` PK |
+
+## 3. The fifteen invariants
+
+| # | Rule | Enforcement | Assertion |
+| --- | --- | --- | --- |
+| 1 | `inventory_movements` append-only | `trg_inventory_movements_append_only`, `_no_truncate` | I1 (×4) |
+| 2 | no DELETE on sales; cancel needs reason/by/at | `trg_sales_no_delete`, `sales_cancel_complete` | I2 (×4) |
+| 3 | cancel restores stock per line | `trg_sale_post_ledger` | I3 (×4) |
+| 4 | `subtotal = Σ line`, `total = subtotal − disc + tax` | `trg_sale_lines_sync_totals`, `trg_sales_totals_guard`, CHECKs | I4 (×5) |
+| 5 | POST never drives stock negative beyond the allowance | `trg_sale_post_stock_guard`, `fn_check_stock_available` | I5 (×6) |
+| 6 | `sales.client_uuid` unique; duplicate = silent skip | `trg_sales_client_uuid_idempotent` + unique index | I6 (×2) |
+| 7 | seven-state transfer machine | `trg_transfer_state_guard` | I7 (×4) |
+| 8 | `qty_received <= qty_sent` | CHECK `transfer_lines_received_lte_sent` | I8 (×3) |
+| 9 | cannot leave IN_TRANSIT with nothing received | `trg_transfer_requires_received_line` | I9 (×2) |
+| 10 | attendance append-only, both clocks NOT NULL | `trg_attendance_events_append_only`, `_no_truncate`, CHECK | I10 (×4) |
+| 11 | correction names a real event, a reason, an approver | `trg_attendance_correction_guard` + CHECK | I11 (×4) |
+| 12 | no two INs without an OUT | `trg_attendance_no_double_in` | I12 (×2) |
+| 13 | reservation ≤ availability, under a lock | `trg_reservation_guard` | I13 (×4) |
+| 14 | cashbox close is exact | `close_cashbox_session()`, `trg_cashbox_close_guard` | I14 (×5) |
+| 15 | expenses positive, explained, categorised | CHECKs + enum | I15 (×4) |
+
+## 4. Invoice numbering (D-37)
+
+One counter row per `(branch_id, device_id)` in `invoice_counters`, advanced under
+`SELECT ... FOR UPDATE`. A global sequence is forbidden: two offline devices would
+collide, and a branch's own numbering would have holes. 10,000 allocations across
+three devices produce 10,000 distinct numbers (assertion `D37`).
+
+## 5. Attendance points
+
+`attendance_events.points` is copied from the settings at write time (D-40). The
+six buckets come from spec §4.9; the values come from
+`attendance.points_in_late`, `…_in_on_time`, `…_out_early`, so an owner can change
+the scheme without rewriting a month that has already been reported.
+
+## 6. Future optimisation (not built)
+
+`v_stock_on_hand` as a materialised view over `inventory_movements`, refreshed on
+write. Deliberately deferred: with 6,000 ledger rows a `SUM` is instant, and a
+stale cache would be a second truth.

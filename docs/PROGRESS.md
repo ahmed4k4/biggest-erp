@@ -1,11 +1,11 @@
 ## RESUME_POINT
-- last_updated: 2026-11-28T06:40:00+02:00
+- last_updated: 2026-11-28T06:15:00+02:00
 - phase: 3
-- last_completed_item: "F. DATA-MODEL + DECISIONS D-36..D-42 + 0010 FK index sweep"
-- next_item: "I/J. final gates, phase3-done tag, zip"
+- last_completed_item: "I/J. zip (1.62 MB, 255 files) + phase3-done tag"
+- next_item: "Prompt #4 — API worker: auth, RBAC, grants, sync endpoints"
 - blocked_by: none
-- verified_commands: typecheck 10/10, lint 10/10, build 2/2, test:core 150 PASS (97.36% branch, domain 100%), test:db 89/89, db:seed:tx deterministic
-- safe_to_resume_at: docs/PROGRESS.md (reporting only)
+- verified_commands: typecheck 10/10, lint 10/10, build 2/2, test:core 150 PASS (97.36% branch, domain 100%), test:db 89/89 (incl. 17 RLS), db:seed:tx deterministic
+- safe_to_resume_at: packages/db/drizzle/0012_*.sql (Phase 4 migrations start here); services/api/src
 
 # PROGRESS.md
 

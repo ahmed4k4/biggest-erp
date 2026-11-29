@@ -45,6 +45,20 @@ BEGIN
 END;
 $$;
 
+-- The client roles must exist before a policy can be written `TO authenticated`.
+-- On Supabase they are managed by GoTrue; here 0006 creates them, but the policies
+-- are declared here, so create them first (idempotent — 0006 repeats the check).
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    CREATE ROLE authenticated NOLOGIN NOSUPERUSER NOBYPASSRLS;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    CREATE ROLE anon NOLOGIN NOSUPERUSER NOBYPASSRLS;
+  END IF;
+END;
+$$;
+
 -- -----------------------------------------------------------------------------
 -- Identity helpers. One place to read the JWT, so a policy never repeats a path.
 -- -----------------------------------------------------------------------------

@@ -1,30 +1,38 @@
 #:schema node_modules/wrangler/config-schema.json
 
-# BIGGEST API Worker — placeholder configuration.
+# BIGGEST API Worker.
 #
-# This file is intentionally inert: there is no worker entry point yet and no
-# cloud account is required for this phase. When the API phase starts, point
-# `main` at ./src/index.ts and run `pnpm --filter @biggest/api dev` (wrangler
-# serves it locally on http://localhost:8787 with a local SQLite-backed D1).
+# Local only: `pnpm --filter @biggest/api dev` serves this on :8787 against the
+# local Postgres container. Nothing is deployed by this project.
+#
+# Secrets (`JWT_SECRET`, `DATABASE_URL`) come from `.dev.vars`, which is
+# git-ignored. They are NOT put in `[vars]` — a secret in a committed file is a
+# leaked secret, and `wrangler.toml` is committed.
 
 name = "biggest-api"
 main = "./src/index.ts"
 compatibility_date = "2026-01-15"
 compatibility_flags = ["nodejs_compat"]
 
-# Local-only for now: `wrangler dev --local` never talks to Cloudflare.
 workers_dev = true
 
 [vars]
 ENVIRONMENT = "development"
-API_VERSION = "v1"
-# The admin/store static builds are served elsewhere; list allowed origins here
-# when CORS is implemented.
-ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:3001"
+CORS_ORIGINS = "http://localhost:3000,http://localhost:3001"
+JWT_ISSUER = "biggest-api"
+JWT_AUDIENCE = "biggest-app"
 
-# Bindings are declared but not provisioned in this phase. `wrangler dev`
-# creates local stand-ins; nothing is created in a cloud account.
-# [[d1_databases]]
-# binding = "DB"
-# database_name = "biggest"
-# database_id = "local"
+# KV namespaces are optional: the idempotency and rate-limit middleware fall back
+# to an in-process store when unbound (D-46). `wrangler dev --local` creates a
+# local stand-in for each, so a full run exercises the KV path.
+#
+# [[kv_namespaces]]
+# binding = "IDEMPOTENCY_KV"
+# id = "local-idempotency"
+#
+# [[kv_namespaces]]
+# binding = "RATE_LIMIT_KV"
+# id = "local-rate-limit"
+
+[observability]
+enabled = true

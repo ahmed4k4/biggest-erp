@@ -1,4 +1,4 @@
-import type { Env, KVNamespaceLike } from "./env";
+import type { Env } from "./env";
 import type { Claims } from "./db/client";
 
 /** Per-request values placed on the Hono context. */
@@ -12,9 +12,6 @@ export interface Variables {
 }
 
 export type AppEnv = {
-  Bindings: Env & {
-    IDEMPOTENCY_KV?: KVNamespaceLike;
-    RATE_LIMIT_KV?: KVNamespaceLike;
-  };
+  Bindings: Env;
   Variables: Variables;
 };

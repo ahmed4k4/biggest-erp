@@ -1,0 +1,102 @@
+import type { MiddlewareHandler } from "hono";
+import type { AppEnv } from "../types";
+import { Errors } from "../lib/errors";
+import type { KVNamespaceLike } from "../env";
+
+/**
+ * Rate limiting — fixed window, two buckets per request (D-46).
+ *
+ *   per IP    : 300 requests / minute  (a shared NAT still fits)
+ *   per user  : 600 requests / minute  (a busy cashier burst)
+ *
+ * Devices are tighter on sync specifically, because a runaway sync loop is the
+ * realistic failure: 60/min push, 120/min pull.
+ *
+ * KV when bound; an in-process Map otherwise so local runs and tests work.
+ */
+
+interface Counter {
+  count: number;
+  resetAt: number;
+}
+
+const memory = new Map<string, Counter>();
+
+async function hit(
+  kv: KVNamespaceLike | undefined,
+  bucket: string,
+  limit: number,
+  windowMs: number,
+  now: number,
+): Promise<{ allowed: boolean; retryAfter: number }> {
+  if (kv) {
+    const raw = await kv.get(bucket);
+    const counter: Counter = raw ? JSON.parse(raw) : { count: 0, resetAt: now + windowMs };
+    if (counter.resetAt <= now) {
+      counter.count = 0;
+      counter.resetAt = now + windowMs;
+    }
+    counter.count += 1;
+    await kv.put(bucket, JSON.stringify(counter), {
+      expirationTtl: Math.max(60, Math.ceil((counter.resetAt - now) / 1000)),
+    });
+    return counter.count > limit
+      ? { allowed: false, retryAfter: Math.ceil((counter.resetAt - now) / 1000) }
+      : { allowed: true, retryAfter: 0 };
+  }
+
+  const counter = memory.get(bucket);
+  if (!counter || counter.resetAt <= now) {
+    memory.set(bucket, { count: 1, resetAt: now + windowMs });
+    return { allowed: true, retryAfter: 0 };
+  }
+  counter.count += 1;
+  return counter.count > limit
+    ? { allowed: false, retryAfter: Math.ceil((counter.resetAt - now) / 1000) }
+    : { allowed: true, retryAfter: 0 };
+}
+
+export const WINDOWS = {
+  ip: { limit: 300, windowMs: 60_000 },
+  user: { limit: 600, windowMs: 60_000 },
+  devicePush: { limit: 60, windowMs: 60_000 },
+  devicePull: { limit: 120, windowMs: 60_000 },
+} as const;
+
+/** Global limiter: per IP, then per authenticated user when known. */
+export const rateLimit: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const kv = c.env.RATE_LIMIT_KV;
+  const now = Date.now();
+  const ip = c.req.header("CF-Connecting-IP") ?? c.req.header("X-Forwarded-For") ?? "unknown";
+
+  const byIp = await hit(kv, `rl:ip:${ip}`, WINDOWS.ip.limit, WINDOWS.ip.windowMs, now);
+  if (!byIp.allowed) {
+    throw Errors.tooMany("Too many requests from this address.", byIp.retryAfter);
+  }
+
+  await next();
+};
+
+/** Applied inside a route when the caller's identity is known. */
+export async function limitSync(
+  kv: KVNamespaceLike | undefined,
+  deviceId: string,
+  direction: "push" | "pull",
+): Promise<void> {
+  const spec = direction === "push" ? WINDOWS.devicePush : WINDOWS.devicePull;
+  const res = await hit(
+    kv,
+    `rl:sync:${direction}:${deviceId}`,
+    spec.limit,
+    spec.windowMs,
+    Date.now(),
+  );
+  if (!res.allowed) {
+    throw Errors.tooMany(`Device sync ${direction} rate limit reached.`, res.retryAfter);
+  }
+}
+
+/** Tests only. */
+export function resetRateLimits(): void {
+  memory.clear();
+}

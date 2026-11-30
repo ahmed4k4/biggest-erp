@@ -843,3 +843,82 @@ sense: it is invisible to the app and unprotected against the owner.
 role; writes come from triggers or from a device INSERT policy. `invoice_counters`
 has RLS with no policy at all, reachable only through `next_invoice_seq()`
 (SECURITY DEFINER).
+
+---
+# Phase 4 — API worker (path (a): rebuild-clean)
+
+Phase 4 was started once, aborted mid-flight, and rebuilt from tag `phase3-done`.
+The forensic record of the aborted run is `handoff/FORENSIC.md`; the decisions
+below are the ones the rebuild is bound by.
+
+---
+## D-44 · There is no `0012`; the first Phase-4 migration is `0013`
+**Decision.** Phase-4 schema changes start at `0013_api_foundation.sql`. The
+number `0012` is never used.
+
+**What was wrong.** Phase 3 closed with a RESUME_POINT that said
+`safe_to_resume_at: packages/db/drizzle/0012_*.sql (Phase 4 migrations start
+here)`. No such file was ever written — not in the tree, not in any commit, not
+in any dump. The applied-migration journal confirms it: `_migrations` goes
+`0011_transaction_rls.sql` → `0013_api_foundation.sql`.
+
+**Why it matters.** A resumed session that trusted the note would either create a
+phantom `0012` (an empty migration that exists only to satisfy a comment) or
+believe `0013` had never run and try to apply it again. Both are avoidable
+confusion created by documentation drift, not by code.
+
+**Rule.** `safe_to_resume_at` names a file that **exists on disk** or it names
+the directory and the next action. A migration number in prose is not evidence.
+**Revisit.** Never.
+
+---
+## D-45 · API tests are colocated at `services/api/tests/`
+**Decision.** The Worker's vitest suite lives in `services/api/tests/`; the SQL
+assertion suites stay in `supabase/tests/`. The brief's `tests/api/` path is not
+used.
+
+**Why.** `services/api/vitest.config.ts` already declares
+`include: ["tests/**/*.test.ts"]` relative to the package, the package owns its
+`setupFiles` and coverage thresholds, and `pnpm --filter @biggest/api test` is
+how the suite is invoked. A root `tests/api/` would need a fourth vitest project
+root, its own tsconfig path mapping, and would not be covered by
+`pnpm --filter`. The SQL suites are a different tool (`psql` + `_assert.sql`) and
+already have a home next to the migrations they test.
+
+**Consequence.** `supabase/tests/api_rls.sql` sits beside `rls.sql` and
+`transactions.sql`, because it is the same kind of artefact: raw SQL that
+impersonates a connection and asserts policy behaviour.
+**Revisit.** If a second deployable service is added, each gets its own
+`tests/` beside its source.
+
+---
+## D-46 · A UTF-8 BOM is prevented by a hook, not by discipline
+**Decision.** Three mechanisms, all committed:
+1. `.gitattributes` sets `* text=auto eol=lf` (and `binary` for assets), so the
+   index is canonical and a Windows checkout stops rewriting every file.
+2. `scripts/check-bom.mjs` is installed as `.git/hooks/pre-commit` by
+   `pnpm prepare` → `scripts/install-hooks.mjs`. It rejects any staged text file
+   whose first three bytes are `EF BB BF`.
+3. `scripts/strip-bom.mjs` removes the prefix in place (`--check` for CI).
+
+**What went wrong.** Commit `9a59138` rewrote `package.json` and 21 other
+manifests with a PowerShell `ConvertTo-Json` round-trip. The result carried a
+BOM, `\u0027`-escaped quotes, `\u003e` for `>`, and 4-space re-indentation. Since
+`JSON.parse` rejects a leading U+FEFF, `pnpm build`, `pnpm test:core` and
+`pnpm test:api` all failed with `SyntaxError: Unexpected token '﻿'` before
+executing one line of application code. The damage is invisible in an editor and
+survived a full session.
+
+**Why a hook and not only `.gitattributes`.** `.gitattributes` normalises line
+endings; it cannot delete a byte. The BOM has to be rejected at `git add` time,
+which is the only moment the repository can still refuse it.
+
+**Why not "be careful".** The corruption came from a *tool*, not a typo: any
+future JSON edit done with `ConvertTo-Json` reproduces it exactly. The gate has
+to be mechanical.
+
+**Scope exception.** `packages/db/drizzle/meta/_journal.json` keeps its BOM: it
+is a Drizzle artefact, our tooling never `JSON.parse`s it, and rewriting a
+migration journal to satisfy a lint is a worse trade than leaving it.
+**Revisit.** Never; the hook is idempotent and `git commit --no-verify` exists
+for a deliberate exception.

@@ -1,15 +1,20 @@
-<!-- updated: 2026-11-30T18:45:00+02:00 -->
+<!-- updated: 2026-11-30T20:05:00+02:00 -->
 
 # STATE
 
+> **release/v0.4.0 PR open — awaiting CI green then squash-merge. Do not delete
+> the release branch until the `v0.4.0` tag is pushed.**
+> PR: https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.4.0
+> Body to paste: `handoff/PR-v0.4.0.md`
+
 | Field                   | Value                                                                                 |
 | ----------------------- | ------------------------------------------------------------------------------------- |
-| **phase**               | 4 — API worker: **COMPLETE**                                                          |
-| **branch**              | `develop` (integration). `main` = `7144600`, tag `v0.3.0`                             |
-| **last completed item** | P — packaging (docs/API.md, PROGRESS, zip)                                            |
-| **next item**           | Prompt #5 — Phase 5 write endpoints                                                   |
-| **blocked_by**          | none                                                                                  |
-| **safe_to_resume_at**   | `services/api/src/routes/` (Phase 5 adds write routes; migrations continue at `0015`) |
+| **phase**               | 5 Part 1 — sales + transfers (in progress after the v0.4.0 release)                    |
+| **branch**              | `release/v0.4.0` → `main`; then work returns to `develop`                             |
+| **last completed item** | A — v0.4.0 release branch cut, versions bumped, CHANGELOG written, PR body ready       |
+| **next item**           | Part B (CI), Part C (ADR-002), Part D (sales + transfers)                              |
+| **blocked_by**          | v0.4.0 merge needs a human with repo access (`gh` is not installed here)               |
+| **safe_to_resume_at**   | `.github/workflows/ci.yml` (Part B)                                                   |
 | **tag**                 | `phase4-done`                                                                         |
 
 ## verified_commands (right now — all green)

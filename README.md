@@ -1,4 +1,6 @@
-# BIGGEST ERP — Phase 1
+# BIGGEST ERP
+
+[![CI](https://github.com/ahmed4k4/biggest-erp/actions/workflows/ci.yml/badge.svg)](https://github.com/ahmed4k4/biggest-erp/actions/workflows/ci.yml)
 
 A production-grade, multi-branch retail ERP for **BIGGEST**, an Egyptian men's
 fashion house. This repository is a pnpm + Turborepo monorepo containing the

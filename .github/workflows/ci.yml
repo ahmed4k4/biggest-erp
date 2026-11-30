@@ -1,0 +1,205 @@
+name: CI
+
+# The gate that every change passes before it can reach `main`.
+#
+# Why three jobs rather than one: a failure should name the *kind* of failure. A
+# red `gates` means the code is wrong; a red `smoke` means the worker does not
+# boot (which a unit test cannot catch); a red `security` means a frozen file was
+# edited or a BOM crept in — a process failure, not a logic one.
+#
+# Postgres runs as a service container rather than in Docker-in-Docker so the
+# database migrations, `test:db` (raw SQL assertions) and `test:api` all run
+# against a real server, exactly as they do locally.
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+concurrency:
+  # Cancel superseded runs on the same ref: a force-pushed PR should not queue
+  # behind the run it replaced.
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DATABASE_URL: postgresql://postgres:postgres@localhost:5432/biggest_test
+
+jobs:
+  gates:
+    name: gates (typecheck · lint · build · tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: biggest_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Build
+        run: pnpm build
+
+      - name: Core tests
+        run: pnpm test:core
+
+      - name: Migrate + database tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/biggest_test
+        run: |
+          pnpm db:migrate
+          # test:db shells out to `docker exec biggest-db`, which is a
+          # local-development convenience (packages/db/scripts/test-db.mjs). In CI
+          # there is no container to exec into, so TEST_DB_HOST points the runner
+          # straight at the service container.
+          TEST_DB_HOST=localhost TEST_DB_PORT=5432 TEST_DB_NAME=biggest_test TEST_DB_PASSWORD=postgres pnpm test:db
+
+      - name: Seed (deterministic smoke of the seed path)
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/biggest_test
+        run: pnpm db:seed
+
+      - name: API tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/biggest_test
+          JWT_SECRET: ci-test-secret-at-least-32-bytes-long-xx
+        run: pnpm test:api
+
+      - name: API coverage
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/biggest_test
+          JWT_SECRET: ci-test-secret-at-least-32-bytes-long-xx
+        run: pnpm test:api:coverage
+
+  smoke:
+    name: smoke (wrangler dev boots, /health 200)
+    runs-on: ubuntu-latest
+    needs: gates
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Wrangler dev boot + /health
+        working-directory: services/api
+        env:
+          # wrangler reads .dev.vars for local bindings; in CI the file does not
+          # exist (it is git-ignored), so the same values are supplied here.
+          WRANGLER_SEND_METRICS: false
+        run: |
+          set -euo pipefail
+          printf 'DATABASE_URL="postgresql://postgres:postgres@localhost:5432/biggest_test"\nJWT_SECRET="ci-test-secret-at-least-32-bytes-long-xx"\nENVIRONMENT="test"\nALLOWED_ORIGINS="http://localhost:3000"\n' > .dev.vars
+          pnpm dlx wrangler@4.4.1 dev --port 8787 --local > wrangler.log 2>&1 &
+          WRANGLER_PID=$!
+          ok=0
+          for _ in $(seq 1 40); do
+            sleep 1
+            if curl -sf http://localhost:8787/health > health.json; then ok=1; break; fi
+          done
+          cat wrangler.log || true
+          kill "$WRANGLER_PID" 2>/dev/null || true
+          if [ "$ok" -ne 1 ]; then echo "worker did not answer /health"; exit 1; fi
+          cat health.json
+          grep -q '"status":"ok"' health.json
+
+  security:
+    name: security (BOM · secrets · frozen SQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The frozen-file check diffs against `main`, so the full history is
+          # needed (a shallow clone has no merge base).
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Reject UTF-8 BOM (D-46)
+        run: node scripts/check-bom.mjs
+
+      - name: Reject mojibake in source
+        # A cp1252 double-encoding of an em dash or box-drawing character leaves
+        # the "a-circumflex + euro" byte pair in the file. The checker reports it
+        # and exits non-zero; this step guards the user-visible and code files.
+        run: |
+          node scripts/check-mojibake.mjs \
+            packages/i18n/src/dictionaries/en.ts \
+            packages/i18n/src/dictionaries/ar.ts \
+            $(git ls-files 'services/api/src/*.ts')
+
+      - name: No secrets in tracked files
+        run: |
+          set -euo pipefail
+          # .dev.vars must never be tracked (it holds the real JWT secret).
+          if git ls-files | grep -qx 'services/api/.dev.vars'; then
+            echo "SECRET_TRACKED: services/api/.dev.vars is in the index"; exit 1
+          fi
+          # A long high-entropy literal assigned to a secret-looking name.
+          if git grep -nE '(JWT_SECRET|DATABASE_URL|PASSWORD)\s*[:=]\s*"[A-Za-z0-9+/=_-]{40,}"' -- \
+              ':!*.example' ':!*.md' ':!*.test.ts' ':!.github/**'; then
+            echo "POSSIBLE_SECRET in tracked source"; exit 1
+          fi
+          echo "no tracked secrets found"
+
+      - name: Frozen Phase-2/3 files untouched
+        # These belong to earlier phases and must never drift on a feature branch.
+        # `develop` carries them byte-identical to the phase3-done tag (F5).
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main phase3-done 2>/dev/null || git fetch --no-tags origin main
+          BASE=$(git tag -l phase3-done | head -n1)
+          if [ -z "$BASE" ]; then BASE=origin/main; fi
+          git diff --exit-code "$BASE"..HEAD -- \
+            packages/db/drizzle/0005_rls.sql \
+            packages/db/drizzle/0006_roles.sql \
+            packages/db/seed/index.ts \
+            || (echo "FROZEN_SQL_DRIFT: a Phase-2/3 file changed" && exit 1)
+          echo "frozen files unchanged"

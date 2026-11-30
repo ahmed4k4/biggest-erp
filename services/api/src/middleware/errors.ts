@@ -45,6 +45,15 @@ export function mapPgError(error: PgError, instance: string) {
       );
     case "22P02":
       return problem(400, "INVALID_INPUT_SYNTAX", "A value could not be parsed.", instance);
+    case "P0001":
+      // Our domain triggers raise with `RAISE EXCEPTION USING ERRCODE='P0001'`;
+      // the message is the domain code (e.g. ATTENDANCE_DOUBLE_IN).
+      return problem(
+        400,
+        (error.message ?? "RULE_VIOLATION").split(":")[0] ?? "RULE_VIOLATION",
+        error.message ?? "A business rule rejected this change.",
+        instance,
+      );
     case "42P01":
     case "42703":
       return problem(500, "SCHEMA_MISMATCH", "The service and the database disagree.", instance);
@@ -100,7 +109,7 @@ export const onError: ErrorHandler<AppEnv> = (err, c) => {
       "INTERNAL_ERROR",
       "An unexpected error occurred. Quote the request id.",
       instance,
-      process.env.NODE_ENV === "test"
+      process.env.NODE_ENV === "test" || process.env.API_EXPOSE_ERRORS === "1"
         ? { errors: [{ path: "debug", message: err instanceof Error ? err.message : String(err) }] }
         : {},
     ),

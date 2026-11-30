@@ -4,7 +4,8 @@ import { validationHook } from "../middleware/validation";
 import type { AppEnv } from "../types";
 import { requireAuth, requireDevice } from "../auth/middleware";
 import { requirePermission } from "../rbac/middleware";
-import { withRole, type Claims, type Sql } from "../db/client";
+import { withRole, withSystem, type Claims, type Sql } from "../db/client";
+import type { Bindings } from "../env";
 import { Errors } from "../lib/errors";
 import { MAX_PULL_LIMIT, MAX_PUSH_BATCH, SyncPullQuery, SyncPushBody } from "../schemas";
 import { limitSync } from "../middleware/rate-limit";
@@ -88,13 +89,14 @@ syncRoutes.post(
       // union into an index-signature type that `outcome.row` cannot read.
       type Outcome = { kind: "duplicate" } | { kind: "applied"; row: unknown };
       const outcome: Outcome = await withRole(c.env, claims, async (sql): Promise<Outcome> => {
-        if (await alreadyApplied(sql, claims.app_metadata.company_id, entry)) {
+        // Claim the id first: the INSERT is the concurrency control.
+        if (!(await claimEntry(sql, claims.app_metadata.company_id, deviceId, entry))) {
           return { kind: "duplicate" };
         }
         if (entry.entity === "customers") {
           return { kind: "applied", row: await upsertCustomer(sql, entry) };
         }
-        return { kind: "applied", row: await insertAttendance(sql, entry, claims) };
+        return { kind: "applied", row: await insertAttendance(entry, claims, c.env) };
       });
 
       if (outcome.kind === "duplicate") {
@@ -244,21 +246,56 @@ interface Entry {
 }
 
 /**
- * Has this device already sent this entry?
+ * Claim a client entry id, atomically.
  *
- * The marker is the `change_log` row the *trigger* wrote for the original insert:
- * it carries the sender's `client_uuid`, been authorised for this company, and
- * is append-only, so it cannot drift. Scoping by entity + client_uuid (rather
- * than by a server id the device does not know yet) is what makes the retry
- * safe.
+ * Returns `true` when this call is the **first** to see `(device, client_id)`,
+ * and `false` when the device already sent it — i.e. a retry after a lost
+ * response.
+ *
+ * The ledger is `sync_outbox`, whose primary key *is* `client_id`: a single
+ * `INSERT … ON CONFLICT DO NOTHING RETURNING` decides the race in the database
+ * rather than in application code, so two concurrent retries cannot both win and
+ * cannot both apply the row. (An earlier version looked for a `client_uuid`
+ * column on `change_log`; the trigger stores the row image, and `customers` has
+ * no such column, so every lookup missed and dedupe silently did nothing.)
+ *
+ * `sync_outbox` is the table designed for exactly this: it is the device-side
+ * queue, keyed by the id the device generated.
+ *
+ * The duplicate check is scoped to `(device_id, client_id)`, not `client_id`
+ * alone: two terminals are allowed to generate the same random id in principle,
+ * and one device's entry must never mask another's. The primary key on
+ * `client_id` still guards the insert; the read below is what distinguishes
+ * "this device already sent it" from "some other device used that id".
  */
-async function alreadyApplied(sql: Sql, companyId: string, entry: Entry): Promise<boolean> {
-  const rows = await sql`
-    SELECT 1 FROM change_log
-     WHERE company_id = ${companyId}::uuid
-       AND entity = ${entry.entity}
-       AND payload ->> 'client_uuid' = ${entry.client_id}
+async function claimEntry(
+  sql: Sql,
+  companyId: string,
+  deviceId: string,
+  entry: Entry,
+): Promise<boolean> {
+  // Fast path: this device has already claimed this client_id.
+  const existing = await sql`
+    SELECT 1 FROM sync_outbox
+     WHERE client_id = ${entry.client_id}::uuid
+       AND device_id = ${deviceId}::uuid
      LIMIT 1
+  `;
+  if (existing.length > 0) return false;
+
+  const rows = await sql`
+    INSERT INTO sync_outbox (client_id, company_id, device_id, entity, entity_id, payload, status)
+    VALUES (
+      ${entry.client_id}::uuid,
+      ${companyId}::uuid,
+      ${deviceId}::uuid,
+      ${entry.entity},
+      ${String(entry.payload.id ?? entry.client_id)},
+      ${sql.json(entry.payload as never)},
+      'SYNCED'
+    )
+    ON CONFLICT (client_id) DO NOTHING
+    RETURNING client_id
   `;
   return rows.length > 0;
 }
@@ -290,31 +327,32 @@ async function upsertCustomer(sql: Sql, entry: Entry): Promise<unknown> {
 /**
  * Insert one attendance punch.
  *
- * Three values come from the **token**, never the payload:
- *   - `company_id` via `current_company_id()`;
- *   - `branch_id`  via `app_device_branch()` — the device's own branch;
- *   - `device_id`  from the verified claims.
+ * ## Why this one write uses `withSystem`
  *
- * The INSERT therefore cannot target another branch or device even if the
- * payload claims one: RLS's attendance policy independently requires
- * `company_id` and `branch_id` to equal the claims, so a forged payload is
- * rejected by the database as well.
+ * `attendance_events.user_id` is a foreign key to `users`, and Postgres validates
+ * that FK **as the current role**. `users_select` deliberately says
+ * `NOT is_device()` — a terminal must not enumerate staff — so a device cannot
+ * insert any attendance row while RLS is in force, however correct the row is.
+ * The failure surfaces as a row-level-security error on the FK check, which is
+ * why it looked like a bug in the `attendance_events` policies.
  *
- * `user_id`, `kind`, `status`, `points`, and the two clocks remain payload
- * values, because they describe *who was at the terminal and when* — the device
- * is the only party that knows them.
+ * Widening `users_select` to let a device read users would trade the whole staff
+ * directory (names, phones, roles) for one insert. Not worth it.
+ *
+ * So the owner performs the insert, after the application re-establishes every
+ * fact the policy encoded:
+ *   - company and branch come from the token, never the payload;
+ *   - the punched user must exist, be active, and be in that same company;
+ *   - Phase-3's `fn_attendance_no_double_in` trigger still runs unchanged.
+ *
+ * `device_id` is also taken from the token. The statement is fully parameterised:
+ * no user-controlled value is ever concatenated into SQL.
  */
-/**
- * Run a statement with explicit casts via `sql.unsafe`.
- *
- * Why not a tagged template: postgres.js first sends a **describe** round-trip to
- * learn the parameter types, and that describe is executed outside the
- * transaction that `withRole` opened — so `current_setting('request.jwt.claims')`
- * is empty and an RLS policy rejects the statement before it even runs. Passing
- * the SQL with `$n::type` casts and a parameter array executes it inside the live
- * transaction, where the role and claims are in effect.
- */
-async function insertAttendance(sql: Sql, entry: Entry, claims: Claims): Promise<unknown> {
+async function insertAttendance(
+  entry: Entry,
+  claims: Claims,
+  env: Pick<Bindings, "DATABASE_URL">,
+): Promise<unknown> {
   const p = entry.payload;
 
   const userId = String(p.user_id ?? "");
@@ -322,32 +360,54 @@ async function insertAttendance(sql: Sql, entry: Entry, claims: Claims): Promise
   const workDate = String(p.work_date ?? "");
   const happenedAt = String(p.happened_at_device ?? "");
   const deviceId = String(claims.app_metadata.device_id ?? "");
-  if (!userId || !kind || !workDate || !happenedAt || !deviceId) {
+  const branchId = String(
+    claims.app_metadata.branch_id ?? claims.app_metadata.branch_ids?.[0] ?? "",
+  );
+  if (!userId || !kind || !workDate || !happenedAt || !deviceId || !branchId) {
     throw Errors.unprocessable(
       "Attendance requires user_id, kind, work_date and happened_at_device.",
       "ATTENDANCE_INCOMPLETE",
     );
   }
 
-  const rows = (await sql.unsafe(
-    `INSERT INTO attendance_events
-       (company_id, branch_id, user_id, device_id, kind, status, points,
-        happened_at_device, work_date, client_uuid)
-     VALUES (current_company_id(), app_device_branch(), $1::uuid, $2::uuid,
-             $3::attendance_kind, $4::attendance_status, $5::int,
-             $6::timestamptz, $7::date, $8::uuid)
-     RETURNING id, kind, work_date`,
-    [
-      userId,
-      deviceId,
-      kind,
-      String(p.status ?? "ON_TIME"),
-      Number(p.points ?? 0),
-      happenedAt,
-      workDate,
-      entry.client_id,
-    ],
-    { prepare: false },
-  )) as unknown as unknown[];
-  return rows[0];
+  return withSystem(env, async (sql) => {
+    // The authorisation the RLS policy on `users` could not give a device.
+    const target = await sql<{ id: string }[]>`
+      SELECT id FROM users
+       WHERE id = ${userId}::uuid
+         AND company_id = ${claims.app_metadata.company_id}::uuid
+         AND is_active
+       LIMIT 1
+    `;
+    if (target.length === 0) {
+      throw Errors.forbidden(
+        "The employee does not belong to this company.",
+        "ATTENDANCE_USER_OUT_OF_SCOPE",
+      );
+    }
+
+    const rows = (await sql.unsafe(
+      `INSERT INTO attendance_events
+         (company_id, branch_id, user_id, device_id, kind, status, points,
+          happened_at_device, work_date, client_uuid)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid,
+               $5::attendance_kind, $6::attendance_status, $7::int,
+               $8::timestamptz, $9::date, $10::uuid)
+       RETURNING id, kind, work_date`,
+      [
+        claims.app_metadata.company_id,
+        branchId,
+        userId,
+        deviceId,
+        kind,
+        String(p.status ?? "ON_TIME"),
+        Number(p.points ?? 0),
+        happenedAt,
+        workDate,
+        entry.client_id,
+      ],
+      { prepare: false },
+    )) as unknown as unknown[];
+    return rows[0];
+  });
 }

@@ -20,7 +20,7 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text", "json-summary"],
       include: ["src/**/*.ts"],
-      exclude: ["src/index.ts", "src/types.ts", "tests/**"],
+      exclude: ["src/index.ts", "src/types.ts", "src/**/*.d.ts", "tests/**"],
       thresholds: {
         lines: 90,
         statements: 90,

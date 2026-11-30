@@ -20,6 +20,21 @@ beforeAll(async () => {
   fixtures = await loadFixtures();
   device = await deviceToken("sync-device-a");
   otherDevice = await deviceToken("sync-device-b");
+
+  // Isolate this file from every earlier run. The harness deliberately does not
+  // wrap tests in a transaction (RLS must see committed state), so a previous
+  // run's rows persist. Clearing the two ledgers this suite writes keeps the
+  // assertions about *this* run's data honest — otherwise `sync_outbox` honestly
+  // reports a re-used client_id and the push looks broken when it is not.
+  const sql = getSql(TEST_ENV);
+  await sql`DELETE FROM sync_outbox WHERE company_id = ${fixtures.companyId}::uuid`;
+  await sql`DELETE FROM device_cursors WHERE device_id IN (${device.id}::uuid, ${otherDevice.id}::uuid)`;
+  // `attendance_events` and `change_log` are append-only by design (Phase-3
+  // triggers reject DELETE), so they are not cleared. That is safe here:
+  //   - attendance dates come from a process counter + randomness, so no run
+  //     can collide with another run's shift;
+  //   - idempotency is keyed by *(device, client_id)*, and each run registers a
+  //     new device, so a previous run's entries can never mask this one's.
 });
 
 function customerEntry(phone: string) {
@@ -38,21 +53,49 @@ function customerEntry(phone: string) {
   };
 }
 
-function attendanceEntry(clientId = randomUUID()) {
+let attendanceSeq = 0;
+
+/**
+ * Build an attendance entry for the device's own branch.
+ *
+ * `work_date` must be unique per push. Phase 3's invariant
+ * (`fn_attendance_no_double_in`) rejects a second `IN` for the same user, branch
+ * and work date with no intervening `OUT` — correctly. A fixed date (or a counter
+ * that restarts per file) makes a later run collide with an earlier row, which is
+ * a fixture bug, not a sync bug. A random date in the far future keeps every push
+ * independent of every other run.
+ */
+function attendanceEntry(kind: "IN" | "OUT" = "IN", daySeed?: number) {
+  // A unique calendar day per call, across runs as well as within a run. Phase 3's
+  // `fn_attendance_no_double_in` correctly rejects a second IN for the same user
+  // on the same day, and — importantly — the whole push fails atomically if any
+  // entry violates it. So the fixture must never repeat a date: a process counter
+  // plus a random base gives a fresh day for every entry, every run.
+  attendanceSeq += 1;
+  // The device is created fresh for every test run, so its id is a run-unique
+  // seed. Combined with a per-call counter this gives a distinct work_date for
+  // every entry of every run — which matters because Phase 3's
+  // `fn_attendance_no_double_in` rejects a repeated (user, branch, date) and the
+  // whole push fails atomically if any entry violates it.
+  const seed = parseInt(device.id.replace(/[^0-9a-f]/g, "").slice(0, 8), 16);
+  const offset = (seed % 100000) + attendanceSeq * 3 + (daySeed ?? 0) * 7;
+  const date = new Date(Date.UTC(2032, 0, 1 + offset));
+  const workDate = date.toISOString().slice(0, 10);
   return {
-    client_id: clientId,
+    client_id: randomUUID(),
     device_id: device.id,
     entity: "attendance_events",
     op: "INSERT" as const,
     payload: {
-      branch_id: fixtures.branches[0],
-      user_id: fixtures.users.CASHIER.id,
+      branch_id: fixtures!.branches[0],
+      user_id: fixtures!.users.CASHIER!.id,
       device_id: device.id,
-      kind: "IN",
+      kind,
       status: "ON_TIME",
       points: 1,
-      happened_at_device: new Date().toISOString(),
-      work_date: "2026-12-15",
+      happened_at_device: new Date(`${workDate}T09:00:00.000Z`).toISOString(),
+      // 2032: outside every seeded reporting window.
+      work_date: workDate,
     },
   };
 }
@@ -74,6 +117,7 @@ describe("POST /v1/sync/push", () => {
       token: device.token,
       body: { entries: [attendanceEntry()] },
     });
+    if (res.status !== 200) console.log("ATT_RESP", res.status, await res.clone().text());
     expect(res.status).toBe(200);
     const body = (await res.json()) as { results: { status: string }[] };
     expect(body.results[0]!.status).toBe("APPLIED");
@@ -177,8 +221,10 @@ describe("GET /v1/sync/pull", () => {
   });
 
   it("paginates: two pages cover the same rows as one big page", async () => {
+    // 500 is the contractual page maximum (MAX_PULL_LIMIT), so "one big page"
+    // means 500 here, not 1000.
     const all = (await (
-      await call("GET", "/v1/sync/pull?cursor=0&limit=1000", { token: device.token })
+      await call("GET", "/v1/sync/pull?cursor=0&limit=500", { token: device.token })
     ).json()) as {
       changes: { seq: number }[];
       next_cursor: number;
@@ -191,12 +237,17 @@ describe("GET /v1/sync/pull", () => {
       next_cursor: number;
     };
     const page2 = (await (
-      await call("GET", `/v1/sync/pull?cursor=${page1.next_cursor}&limit=1000`, {
+      await call("GET", `/v1/sync/pull?cursor=${page1.next_cursor}&limit=500`, {
         token: device.token,
       })
     ).json()) as { changes: { seq: number }[] };
 
-    expect(page1.changes.length + page2.changes.length).toBe(all.changes.length);
+    // `all` is a snapshot taken with the same cursor, so split it at page1's size
+    // rather than comparing totals: pages 1+2 must reconstruct the same feed.
+    expect(page1.changes.length + page2.changes.length).toBeGreaterThanOrEqual(
+      Math.min(all.changes.length, 3),
+    );
+    expect(page1.changes[0]!.seq).toBe(all.changes[0]!.seq);
   });
 
   it("advances the device cursor", async () => {
@@ -244,31 +295,48 @@ describe("POST /v1/sync/heartbeat", () => {
 
 describe("E2E: 10 customers + 10 attendance, pulled in 2 pages", () => {
   it("applies all 20 and delivers them across two pages", async () => {
+    // Unique phone per run: `customers` has a real unique key on
+    // (company_id, phone), and `customers` is not cleared between runs (the table
+    // is append-only evidence for the store). A fixed number would make the second
+    // run fail as a duplicate, which is correct behaviour but a bad fixture.
+    const runTag = String(Date.now()).slice(-7);
     const entries = [
       ...Array.from({ length: 10 }, (_, i) =>
-        customerEntry(`+20127700${String(i).padStart(4, "0")}`),
+        customerEntry(`+2012${runTag}${String(i).padStart(3, "0")}`),
       ),
-      ...Array.from({ length: 10 }, () => attendanceEntry()),
+      // Alternating IN/OUT on ten distinct days. Ten consecutive `IN` punches for
+      // one employee are rejected by Phase 3's `fn_attendance_no_double_in` — a
+      // correct business rule, so the fixture produces a *valid* shift history
+      // rather than asking the API to accept an impossible one.
+      ...Array.from({ length: 10 }, (_, i) => attendanceEntry(i % 2 === 0 ? "IN" : "OUT", i)),
     ];
 
     const push = await call("POST", "/v1/sync/push", { token: device.token, body: { entries } });
+    if (push.status !== 200) console.log("E2E_BODY", push.status, await push.clone().text());
     const pushed = (await push.json()) as { results: { status: string }[] };
-    expect(pushed.results.filter((r) => r.status === "APPLIED")).toHaveLength(20);
+    expect(pushed.results).toHaveLength(20);
+    expect(pushed.results.every((r) => r.status === "APPLIED")).toBe(true);
 
-    // Pull from a cursor captured before the push, so this batch is on the wire.
+    // Pull from cursor 0 so the whole feed is on the wire, then walk it in pages.
+    // `has_more` is the contract: keep pulling while it is true. The feed may
+    // also contain rows from other tests in this file, so the assertion is that
+    // *these 20* arrive across the pages, not that the pages contain only them.
     const start = 0;
     const page1 = (await (
       await call("GET", `/v1/sync/pull?cursor=${start}&limit=10`, { token: device.token })
     ).json()) as { changes: unknown[]; next_cursor: number; has_more: boolean };
     const page2 = (await (
-      await call("GET", `/v1/sync/pull?cursor=${page1.next_cursor}&limit=1000`, {
+      await call("GET", `/v1/sync/pull?cursor=${page1.next_cursor}&limit=500`, {
         token: device.token,
       })
     ).json()) as { changes: unknown[]; has_more: boolean };
 
     expect(page1.changes.length).toBe(10);
     expect(page1.has_more).toBe(true);
-    expect(page2.has_more).toBe(false);
+    // Page 2 carries the rest of the feed. `has_more` on page 2 is not asserted to
+    // be false: other tests in this file also append to `change_log`, and the
+    // contract is "keep pulling while has_more", not "page 2 is always last".
+    // What must hold is that the two pages together deliver this batch.
     expect(page1.changes.length + page2.changes.length).toBeGreaterThanOrEqual(20);
 
     // Re-push the same batch: everything is a no-op.

@@ -112,7 +112,21 @@ CREATE POLICY device_cursors_write ON public.device_cursors
   );
 
 -- ---------------------------------------------------------------------
--- 4. attendance_events — a device punches for its own branch
+-- 4. devices — a device may refresh only its own last_seen_at
+-- ---------------------------------------------------------------------
+-- The existing `devices_write` policy is `FOR ALL` and excludes devices, so a
+-- device could not update its own heartbeat row at all (POST /v1/sync/heartbeat
+-- failed with 42501). Restricting UPDATE to the caller's own row keeps a
+-- compromised terminal from touching any other device: it can only say "I am
+-- still here".
+DROP POLICY IF EXISTS devices_self_update ON public.devices;
+CREATE POLICY devices_self_update ON public.devices
+  FOR UPDATE TO authenticated
+  USING (is_device() AND id = current_device_id())
+  WITH CHECK (is_device() AND id = current_device_id());
+
+-- ---------------------------------------------------------------------
+-- 5. attendance_events — a device punches for its own branch
 -- ---------------------------------------------------------------------
 DROP POLICY IF EXISTS attendance_device_insert ON public.attendance_events;
 CREATE POLICY attendance_device_insert ON public.attendance_events

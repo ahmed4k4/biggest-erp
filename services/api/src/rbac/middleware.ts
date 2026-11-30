@@ -88,10 +88,12 @@ export function requirePermission(permission: Permission): MiddlewareHandler<App
 
     const roles = (await loadRoles(c)) as Role[];
     if (!hasAnyPermission(roles, permission)) {
-      // `code` is stable and machine-readable; `missing` names the permission so
-      // a client error report is actionable without guessing.
+      // 403 with the machine-readable code, and the missing permission named
+      // twice on purpose: `missing` for programmatic use, `errors[0]` for a
+      // client that only renders problem `errors`.
       throw Errors.forbidden(`Missing permission: ${permission}`, "PERMISSION_DENIED", {
         missing: permission,
+        errors: [{ path: "permission", message: permission }],
       });
     }
 

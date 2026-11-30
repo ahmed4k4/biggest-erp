@@ -85,10 +85,14 @@ describe("pin — PBKDF2-SHA256 (D-47)", () => {
   it("fails verification when the hash body is tampered with", async () => {
     const hash = await hashPin(PIN);
     const parts = hash.split("$");
-    // Flip the last character of the derived key.
+    // Replace the derived key with a different, still well-formed key of the same
+    // length. (Flipping a character is unreliable: base64url may end in a digit,
+    // where an upper/lowercase swap is a no-op.)
     const key = parts[4]!;
-    const flipped = key.slice(0, -1) + (key.endsWith("A") ? "B" : "A");
-    const tampered = [...parts.slice(0, 4), flipped].join("$");
+    const first = key[0]!;
+    const flippedKey = (first === "A" ? "B" : "A") + key.slice(1);
+    const tampered = [...parts.slice(0, 4), flippedKey].join("$");
+    expect(tampered).not.toBe(hash);
     expect((await verifyPin(PIN, tampered)).ok).toBe(false);
   });
 

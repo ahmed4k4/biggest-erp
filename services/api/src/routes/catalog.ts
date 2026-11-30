@@ -94,7 +94,7 @@ catalogRoutes.get(
   },
 );
 
-catalogRoutes.get("/categories", requireAuth, requirePermission("catalog.read"), async (c) => {
+catalogRoutes.get("/catalog/categories", requireAuth, requirePermission("catalog.read"), async (c) => {
   const rows = await withRole(
     c.env,
     c.get("claims"),
@@ -108,7 +108,7 @@ catalogRoutes.get("/categories", requireAuth, requirePermission("catalog.read"),
   return c.json({ data: rows }, 200);
 });
 
-catalogRoutes.get("/colors", requireAuth, requirePermission("catalog.read"), async (c) => {
+catalogRoutes.get("/catalog/colors", requireAuth, requirePermission("catalog.read"), async (c) => {
   const rows = await withRole(
     c.env,
     c.get("claims"),
@@ -123,7 +123,7 @@ catalogRoutes.get("/colors", requireAuth, requirePermission("catalog.read"), asy
 });
 
 catalogRoutes.get(
-  "/sizes",
+  "/catalog/sizes",
   requireAuth,
   requirePermission("catalog.read"),
   zValidator("query", PageQuery.partial(), validationHook),

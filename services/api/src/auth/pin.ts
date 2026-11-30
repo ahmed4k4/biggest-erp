@@ -118,6 +118,7 @@ export function describeAlgo(stored: string): "pbkdf2" | "bcrypt" | "unknown" {
 
 interface ParsedPbkdf2 {
   iterations: number;
+  /** Raw salt bytes; consumed only as a `BufferSource` by `deriveBits`. */
   salt: Uint8Array;
   key: Uint8Array;
 }
@@ -153,7 +154,7 @@ export async function verifyPin(pin: string, stored: string): Promise<VerifyResu
   if (algo === "pbkdf2") {
     const parsed = parsePbkdf2(stored);
     if (!parsed) return { ok: false, needsRehash: false };
-    const derived = await derive(pin, parsed.salt, parsed.iterations);
+    const derived = await derive(pin, parsed.salt as unknown as BufferSource, parsed.iterations);
     if (!timingSafeEqual(derived, parsed.key)) return { ok: false, needsRehash: false };
     // A valid hash below the current cost is upgraded (D-47-b).
     return { ok: true, needsRehash: parsed.iterations < PBKDF2_ITERATIONS };

@@ -1,4 +1,4 @@
-﻿import type { DictionaryShape } from "./shape";
+import type { DictionaryShape } from "./shape";
 
 /**
  * English dictionary — written first, so it defines the tone of voice:

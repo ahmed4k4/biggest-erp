@@ -1,4 +1,4 @@
-﻿{
+{
   "extends": "@biggest/config/tsconfig/worker.json",
   "compilerOptions": {
     "noEmit": true,

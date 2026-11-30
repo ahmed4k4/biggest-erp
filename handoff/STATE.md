@@ -2,28 +2,30 @@
 
 # STATE
 
-| Field                   | Value                                                                    |
-| ----------------------- | ------------------------------------------------------------------------ |
-| **phase**               | 4 — API worker (auth, RBAC, grants, sync, read endpoints)                |
-| **posture**             | PATH (a) REBUILD-CLEAN                                                   |
-| **branch**              | `phase4-clean` (branched from tag `phase3-done` @ `7144600`)             |
-| **base verified**       | ✅ typecheck 10/10 · lint 10/10 · build 2/2 · test:core 150 · test:db 89 |
-| **last completed item** | R1 — BOM stripped from 22 text files, `.gitattributes`, pre-commit hook  |
-| **next item**           | R2 — record decisions D-44…D-48                                          |
-| **blocked_by**          | none                                                                     |
-| **safe_to_resume_at**   | `services/api/src/routes/sync.ts` (R3)                                   |
+| Field                   | Value                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------- |
+| **phase**               | 4 — API worker (auth, RBAC, grants, sync, read endpoints)                          |
+| **posture**             | PATH (a) REBUILD-CLEAN                                                             |
+| **branch**              | `phase4-clean` (branched from tag `phase3-done` @ `7144600`)                       |
+| **base verified**       | ✅ typecheck 10/10 · lint 10/10 · build 2/2 · test:core 150 · test:db 89           |
+| **last completed item** | B — env validation, `withRole`/`withSystem` client, RFC7807 errors, logger, tokens |
+| **next item**           | **BLOCKED** — PIN hashing decision (handoff/QUESTIONS.md Q1)                       |
+| **blocked_by**          | PIN/crypto choice: `argon2id` cannot run on Workers (CPU budget + Node branch)     |
+| **safe_to_resume_at**   | `services/api/src/auth/pin.ts`, after Q1 is answered                               |
 
 ## verified_commands (right now)
 
-| Command          | Result                                 |
-| ---------------- | -------------------------------------- |
-| `pnpm typecheck` | 10/10 ✅                               |
-| `pnpm lint`      | 10/10 ✅                               |
-| `pnpm build`     | 2/2 ✅                                 |
-| `pnpm test:core` | 150 passed ✅                          |
-| `pnpm test:db`   | 89/89 ✅                               |
-| `pnpm test:api`  | not built yet (R9)                     |
-| BOM hook         | implemented ✅ (verified by rejection) |
+| Command          | Result                                             |
+| ---------------- | -------------------------------------------------- |
+| `pnpm typecheck` | 10/10 ✅                                           |
+| `pnpm lint`      | 10/10 ✅                                           |
+| `pnpm build`     | 2/2 ✅                                             |
+| `pnpm test:core` | 150 passed ✅                                      |
+| `pnpm test:db`   | 89/89 ✅                                           |
+| `pnpm test:api`  | not built yet (blocked on Q1)                      |
+| api typecheck    | `pnpm --filter @biggest/api typecheck` ✅ 0 errors |
+| api lint         | `pnpm --filter @biggest/api lint` ✅ 0 warnings    |
+| BOM hook         | implemented ✅ (verified by rejection)             |
 
 ## Safety net
 

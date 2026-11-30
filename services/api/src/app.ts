@@ -15,6 +15,7 @@ import { deviceRoutes } from "./routes/devices";
 import { grantRoutes } from "./routes/grants";
 import { settingRoutes } from "./routes/settings";
 import { syncRoutes } from "./routes/sync";
+import { salesRoutes, transferRoutes } from "./routes/sales";
 import { logger } from "./lib/logger";
 
 /**
@@ -71,6 +72,8 @@ export function createApp() {
   app.route("/v1/grants", grantRoutes);
   app.route("/v1/devices", deviceRoutes);
   app.route("/v1/sync", syncRoutes);
+  app.route("/v1/sales", salesRoutes);
+  app.route("/v1/transfers", transferRoutes);
   app.route("/v1/settings", settingRoutes);
 
   if (process.env.NODE_ENV === "test" || process.env.API_LOG_LEVEL === "error") {

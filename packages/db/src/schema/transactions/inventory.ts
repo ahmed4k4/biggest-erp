@@ -5,7 +5,7 @@ import { companies, devices, users, warehouses } from "../foundation";
 import { variants } from "../catalog";
 
 /**
- * Inventory domain â€” the stock ledger.
+ * Inventory domain — the stock ledger.
  *
  * `inventory_movements` is the **single source of truth for stock**. There is no
  * `stock_levels` table: on-hand is `SUM(qty)` over the ledger filtered by
@@ -14,12 +14,12 @@ import { variants } from "../catalog";
  * ledger, not a cache that can drift from it.
  *
  * The ledger is APPEND ONLY (invariant 1). A mistake is corrected by posting the
- * compensating movement, never by editing history â€” the same rule the spec applies
+ * compensating movement, never by editing history — the same rule the spec applies
  * to attendance and to printed codes.
  */
 
 /* â•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گ
- * inventory_movements â€” APPEND ONLY
+ * inventory_movements — APPEND ONLY
  * â•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گ */
 export const inventoryMovements = pgTable(
   "inventory_movements",
@@ -37,9 +37,9 @@ export const inventoryMovements = pgTable(
     /** Signed: +receipt, âˆ’sale, +transfer-in, âˆ’transfer-out. Never zero. */
     qty: integer("qty").notNull(),
     reason: inventoryMovementReasonEnum("reason").notNull(),
-    /** What produced this movement, e.g. `sales` â€” a table name, checked in SQL. */
+    /** What produced this movement, e.g. `sales` — a table name, checked in SQL. */
     sourceEntity: text("source_entity").notNull(),
-    /** The id of the document (sale, transfer, receiptâ€¦) that caused it. */
+    /** The id of the document (sale, transfer, receipt…) that caused it. */
     sourceId: uuid("source_id"),
     /** Unit cost in piastres at the moment of the movement (moving average). */
     unitCost: money("unit_cost"),
@@ -62,7 +62,7 @@ export const inventoryMovements = pgTable(
 );
 
 /* â•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گ
- * stock_receipts â€” goods arriving from a supplier
+ * stock_receipts — goods arriving from a supplier
  * â•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گâ•گ */
 export const stockReceipts = pgTable(
   "stock_receipts",

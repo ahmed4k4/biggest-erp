@@ -71,6 +71,9 @@ export async function closeSql(): Promise<void> {
     cached = null;
   }
 }
+
+/** Alias used by the test harness between files. */
+export const resetSql = closeSql;
 /**
  * Run `fn` with the caller's RLS identity applied.
  *
@@ -91,7 +94,15 @@ export async function withRole<T>(
   // evaluated against an empty claim — that is why the awaits are explicit.)
   return sql.begin(async (tx) => {
     await tx.unsafe("SET LOCAL ROLE authenticated");
-    await tx.unsafe("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
+    const claimsJson = JSON.stringify(claims);
+    await tx.unsafe("SELECT set_config('request.jwt.claims', $1, true)", [claimsJson]);
+    const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
+    if (proc?.env?.SYNC_DIAG) {
+      const probe = await tx.unsafe(
+        "SELECT current_setting('request.jwt.claims', true) AS raw, is_device() AS dev, current_device_id() AS did, app_device_branch() AS br",
+      );
+      console.error("SYNC_DIAG", JSON.stringify({ sent: claimsJson, probe: probe[0] }));
+    }
     return fn(tx as unknown as Sql);
   }) as Promise<T>;
 }

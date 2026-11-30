@@ -15,10 +15,17 @@
  */
 export type LogLevel = "debug" | "info" | "warn" | "error";
 const ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 };
+
+/** Runtime override, used by the test setup to silence request logs. */
+let levelOverride: LogLevel | null = null;
+export function setLogLevel(level: LogLevel): void {
+  levelOverride = level;
+}
+
 function threshold(): number {
   const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
-  const raw = proc?.env?.API_LOG_LEVEL as LogLevel | undefined;
-  return ORDER[raw ?? "info"] ?? ORDER.info;
+  const raw = (levelOverride ?? proc?.env?.API_LOG_LEVEL ?? "info") as LogLevel;
+  return ORDER[raw] ?? ORDER.info;
 }
 export interface LogContext {
   request_id?: string;

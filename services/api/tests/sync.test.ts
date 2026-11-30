@@ -127,12 +127,14 @@ describe("POST /v1/sync/push", () => {
     expect(rows[0]!.n).toBe(1);
   });
 
-  it("rejects a batch larger than 100 with 400 BATCH_TOO_LARGE", async () => {
+  // 413, not 400: the brief (§6-H) specifies `413 BATCH_TOO_LARGE`, which is also
+  // the semantically correct status — the request is well-formed but too large.
+  it("rejects a batch larger than 100 with 413 BATCH_TOO_LARGE", async () => {
     const entries = Array.from({ length: 101 }, () =>
       customerEntry(`+201234${Math.floor(Math.random() * 1e6)}`),
     );
     const res = await call("POST", "/v1/sync/push", { token: device.token, body: { entries } });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(413);
     const body = (await res.json()) as { code: string };
     expect(body.code).toBe("BATCH_TOO_LARGE");
   });

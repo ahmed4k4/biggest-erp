@@ -304,6 +304,16 @@ async function upsertCustomer(sql: Sql, entry: Entry): Promise<unknown> {
  * values, because they describe *who was at the terminal and when* — the device
  * is the only party that knows them.
  */
+/**
+ * Run a statement with explicit casts via `sql.unsafe`.
+ *
+ * Why not a tagged template: postgres.js first sends a **describe** round-trip to
+ * learn the parameter types, and that describe is executed outside the
+ * transaction that `withRole` opened — so `current_setting('request.jwt.claims')`
+ * is empty and an RLS policy rejects the statement before it even runs. Passing
+ * the SQL with `$n::type` casts and a parameter array executes it inside the live
+ * transaction, where the role and claims are in effect.
+ */
 async function insertAttendance(sql: Sql, entry: Entry, claims: Claims): Promise<unknown> {
   const p = entry.payload;
 
@@ -311,30 +321,33 @@ async function insertAttendance(sql: Sql, entry: Entry, claims: Claims): Promise
   const kind = String(p.kind ?? "");
   const workDate = String(p.work_date ?? "");
   const happenedAt = String(p.happened_at_device ?? "");
-  if (!userId || !kind || !workDate || !happenedAt) {
+  const deviceId = String(claims.app_metadata.device_id ?? "");
+  if (!userId || !kind || !workDate || !happenedAt || !deviceId) {
     throw Errors.unprocessable(
       "Attendance requires user_id, kind, work_date and happened_at_device.",
       "ATTENDANCE_INCOMPLETE",
     );
   }
 
-  const rows = await sql`
-    INSERT INTO attendance_events
-      (company_id, branch_id, user_id, device_id, kind, status, points,
-       happened_at_device, work_date, client_uuid)
-    VALUES (
-      current_company_id(),
-      app_device_branch(),
-      ${userId}::uuid,
-      ${String(claims.app_metadata.device_id ?? "")}::uuid,
-      ${kind}::attendance_kind,
-      ${String(p.status ?? "ON_TIME")}::attendance_status,
-      ${Number(p.points ?? 0)}::int,
-      ${happenedAt}::timestamptz,
-      ${workDate},
-      ${entry.client_id}::uuid
-    )
-    RETURNING id, kind, work_date
-  `;
+  const rows = (await sql.unsafe(
+    `INSERT INTO attendance_events
+       (company_id, branch_id, user_id, device_id, kind, status, points,
+        happened_at_device, work_date, client_uuid)
+     VALUES (current_company_id(), app_device_branch(), $1::uuid, $2::uuid,
+             $3::attendance_kind, $4::attendance_status, $5::int,
+             $6::timestamptz, $7::date, $8::uuid)
+     RETURNING id, kind, work_date`,
+    [
+      userId,
+      deviceId,
+      kind,
+      String(p.status ?? "ON_TIME"),
+      Number(p.points ?? 0),
+      happenedAt,
+      workDate,
+      entry.client_id,
+    ],
+    { prepare: false },
+  )) as unknown as unknown[];
   return rows[0];
 }

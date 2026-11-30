@@ -24,9 +24,21 @@ export interface ConsoleLike {
   info: (...args: unknown[]) => void;
 }
 
-/** The subset of `SubtleCrypto` used here (digest only, so far). */
+/** The subset of `SubtleCrypto` used here. */
 export interface SubtleCryptoLike {
   digest(algorithm: string, data: BufferSource): Promise<ArrayBuffer>;
+  importKey(
+    format: "raw",
+    keyData: BufferSource,
+    algorithm: string,
+    extractable: boolean,
+    usages: string[],
+  ): Promise<unknown>;
+  deriveBits(
+    algorithm: { name: string; salt: BufferSource; iterations: number; hash: string },
+    baseKey: unknown,
+    length: number,
+  ): Promise<ArrayBuffer>;
 }
 
 export interface CryptoLike {

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { AppEnv } from "./types";
-import { corsOrigins, parseEnv } from "./env";
+import { corsOrigins, parseOrPass } from "./env";
 import { requestId } from "./middleware/request-id";
 import { requestLogger } from "./middleware/logging";
 import { rateLimit } from "./middleware/rate-limit";
@@ -41,7 +41,9 @@ export function createApp() {
   app.use("*", requestLogger);
 
   app.use("*", async (c, next) => {
-    const env = parseEnv(c.env as unknown as Record<string, unknown>);
+    // In production `c.env` is the raw binding bag; under the test harness it is
+    // already a validated `Env`. `parseOrPass` handles both without a cast.
+    const env = parseOrPass(c.env);
     const origins = corsOrigins(env);
     const middleware = cors({
       origin: (origin) => (origins.includes(origin) || origins.includes("*") ? origin : null),

@@ -27,14 +27,14 @@ export interface TestContext {
   CORS_ORIGINS: string;
   ENVIRONMENT: string;
   IDEMPOTENCY_KV: unknown;
-  RATE_LIMIT_KV: unknown;
+  RATELIMIT_KV: unknown;
   [key: string]: unknown;
 }
 
 export const ENV = {
   ...(TEST_ENV as unknown as Record<string, unknown>),
   IDEMPOTENCY_KV: testKV,
-  RATE_LIMIT_KV: testKV,
+  RATELIMIT_KV: testKV,
 } as Record<string, unknown>;
 
 /* ─────────────────────────────── fixtures ──────────────────────────────── */

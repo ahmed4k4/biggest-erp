@@ -82,7 +82,7 @@ export const Errors = {
     new ApiError(400, code, detail, errors),
   unprocessable: (detail: string, code = "UNPROCESSABLE", errors?: FieldError[]) =>
     new ApiError(422, code, detail, errors),
-  unauthorized: (detail = "Authentication required.", code = "UNAUTHENTICATED") =>
+  unauthorized: (detail = "Authentication required.", code = "UNAUTHORIZED") =>
     new ApiError(401, code, detail),
   forbidden: (detail: string, code = "FORBIDDEN", extra?: Record<string, unknown>) =>
     new ApiError(403, code, detail, undefined, extra),

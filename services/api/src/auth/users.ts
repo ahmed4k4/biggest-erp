@@ -1,4 +1,4 @@
-import bcrypt from "bcryptjs";
+import { verifyPin as comparePin } from "./pin";
 import type { Sql } from "../db/client";
 
 /**
@@ -64,23 +64,48 @@ export async function findUserById(sql: Sql, id: string): Promise<UserRecord | n
 }
 
 /**
- * Verify a 4-digit PIN against the stored bcrypt hash.
+ * Verify a 4-digit PIN against the stored hash (D-47).
  *
- * `bcryptjs.compareSync` is deliberately synchronous and constant-time in the
- * comparison step; the hash cost (4 in the seed, D-27) is what keeps it quick.
- * An unknown user is compared against a dummy hash so a login attempt costs the
- * same whether or not the phone exists (D-49: no user enumeration).
+ * Delegates to `auth/pin.ts`, which understands both the current
+ * `$pbkdf2-sha256$` format and legacy Phase-2 `$2a$` bcrypt rows — so this
+ * function is the single verification path and there is no second, stale
+ * implementation to drift.
+ *
+ * An unknown phone is still compared against a dummy hash, so a failed login for
+ * a non-existent user costs the same as a real one (no user enumeration, D-49).
+ * The dummy is bcrypt at cost 4: it exists only to consume comparable work, and
+ * a bcrypt compare is cheap enough not to be a timing oracle either way.
  */
 const DUMMY_HASH = "$2a$04$abcdefghijklmnopqrstuuJ8Z0m2aq1dH0iKM3nJ0fM5aPZfJ0e0u";
 
-export function verifyPin(pin: string, hash: string | null): boolean {
+export async function verifyPin(
+  pin: string,
+  hash: string | null,
+): Promise<{ ok: boolean; needsRehash: boolean }> {
   if (!hash) {
-    bcrypt.compareSync(pin, DUMMY_HASH);
-    return false;
+    // Equalise the cost of a miss; the result is always a rejection.
+    await comparePin(pin, DUMMY_HASH);
+    return { ok: false, needsRehash: false };
   }
-  try {
-    return bcrypt.compareSync(pin, hash);
-  } catch {
-    return false;
-  }
+  return comparePin(pin, hash);
+}
+
+/** Re-exported so callers have exactly one import for verification. */
+export { comparePin };
+
+/**
+ * Replace a user's PIN hash (D-47-b).
+ *
+ * Called only from the login path, only after a successful verification, and
+ * only when the stored hash was a legacy format. The user's tenant is already
+ * known at that point, but the row was located through `withSystem` and the
+ * caller has not yet established a claim context, so this stays with the same
+ * privileged path — it writes one column on one row by primary key, and nothing
+ * user-controlled reaches the statement.
+ */
+export async function updatePinHash(sql: Sql, userId: string, hash: string): Promise<void> {
+  await sql`
+    UPDATE users SET pin_hash = ${hash}, updated_at = now()
+     WHERE id = ${userId}::uuid
+  `;
 }

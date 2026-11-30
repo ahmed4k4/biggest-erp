@@ -12,7 +12,9 @@ import {
   signAccessToken,
 } from "./tokens";
 import { requireAuth } from "./middleware";
-import { findUserById, findUserByPhone, verifyPin } from "./users";
+import { findUserById, findUserByPhone, updatePinHash, verifyPin } from "./users";
+import { hashPin } from "./pin";
+import { logger } from "../lib/logger";
 import { checkLoginLimit, clearLoginFailures, recordLoginFailure } from "./brute-force";
 import { LoginBody, LogoutBody, RefreshBody, TwoFactorVerifyBody } from "../schemas";
 import { permissionsOf, SETTING_READ_LEVELS, type Role } from "../rbac/matrix";
@@ -67,14 +69,30 @@ authRoutes.post("/login", zValidator("json", LoginBody, validationHook), async (
 
   const user = await withSystem(c.env, (sql) => findUserByPhone(sql, phone));
 
-  // Constant work whether or not the user exists (verifyPin hashes against a
-  // dummy when `hash` is null).
-  const ok = verifyPin(pin, user?.pin_hash ?? null);
+  // Constant work whether or not the user exists (verifyPin compares against a
+  // dummy when the hash is null). Both hash formats are accepted; bcrypt rows
+  // from Phase 2 report `needsRehash`.
+  const check = await verifyPin(pin, user?.pin_hash ?? null);
+  const ok = check.ok;
 
   if (!user || !ok || !user.is_active) {
     await recordLoginFailure(kv, phone);
     // One message for "no such user" and "wrong PIN": no enumeration.
     throw Errors.unauthorized("Invalid phone or PIN.");
+  }
+
+  // D-47-b: upgrade a legacy bcrypt row on a successful login. Best-effort — a
+  // failed upgrade must never fail the login the user just passed.
+  if (check.needsRehash) {
+    try {
+      const fresh = await hashPin(pin);
+      await withSystem(c.env, (sql) => updatePinHash(sql, user.id, fresh));
+    } catch (error) {
+      logger.warn("auth.rehash_failed", {
+        user_id: user.id,
+        detail: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   await clearLoginFailures(kv, phone);

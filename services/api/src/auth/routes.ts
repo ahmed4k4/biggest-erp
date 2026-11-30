@@ -3,7 +3,7 @@ import { zValidator } from "@hono/zod-validator";
 import { validationHook } from "../middleware/validation";
 import type { AppEnv } from "../types";
 import { Errors } from "../lib/errors";
-import { withSystem } from "../db/client";
+import { withRole, withSystem } from "../db/client";
 import {
   ACCESS_TTL_SECONDS,
   REFRESH_TTL_SECONDS,
@@ -23,9 +23,20 @@ import type { Claims } from "../db/client";
 /**
  * Auth routes.
  *
- * Login is the only place that reads a user by phone, and therefore the only
- * place that uses `withSystem` (D-49). Everything after that — refresh, logout,
- * me — already has a tenant and goes through `withRole`.
+ * ## Where `withSystem` is used, and why only there
+ *
+ * `withSystem` runs as the database owner, which bypasses RLS. It is a sharp
+ * tool, so it appears in exactly two places, both **pre-tenant**:
+ *
+ *   1. `POST /login`  — the phone number is the only input; until it resolves,
+ *      no company is known, so there is no claim context to set.
+ *   2. `POST /refresh` — the refresh-token hash is the only input. Its row
+ *      carries the tenant, which is what the rest of the handler then uses.
+ *
+ * Everything else (`/logout`, `/me`, `/2fa/*`, writing the refresh token after
+ * login) has a verified claim and therefore goes through `withRole`, so the
+ * Phase-2 policies decide what it can touch. That is the whole point: the owner
+ * role is never used to read or write a tenant's business rows.
  */
 
 export const authRoutes = new Hono<AppEnv>();
@@ -67,6 +78,7 @@ authRoutes.post("/login", zValidator("json", LoginBody, validationHook), async (
     );
   }
 
+  // PRE-TENANT: the phone is the only input, so no claim exists yet.
   const user = await withSystem(c.env, (sql) => findUserByPhone(sql, phone));
 
   // Constant work whether or not the user exists (verifyPin compares against a
@@ -82,11 +94,12 @@ authRoutes.post("/login", zValidator("json", LoginBody, validationHook), async (
   }
 
   // D-47-b: upgrade a legacy bcrypt row on a successful login. Best-effort — a
-  // failed upgrade must never fail the login the user just passed.
+  // failed upgrade must never fail the login the user just passed. The tenant is
+  // now known, so this runs as the user, under RLS.
   if (check.needsRehash) {
     try {
       const fresh = await hashPin(pin);
-      await withSystem(c.env, (sql) => updatePinHash(sql, user.id, fresh));
+      await withRole(c.env, claimsFor(user), (sql) => updatePinHash(sql, user.id, fresh));
     } catch (error) {
       logger.warn("auth.rehash_failed", {
         user_id: user.id,
@@ -103,7 +116,7 @@ authRoutes.post("/login", zValidator("json", LoginBody, validationHook), async (
   const refreshToken = newRefreshToken();
   const refreshHash = await hashToken(refreshToken);
 
-  await withSystem(c.env, async (sql) => {
+  await withRole(c.env, claims, async (sql) => {
     await sql`
       INSERT INTO refresh_tokens (company_id, user_id, token_hash, expires_at, user_agent, ip)
       VALUES (
@@ -144,7 +157,8 @@ authRoutes.post("/refresh", zValidator("json", RefreshBody, validationHook), asy
   const { refresh_token } = c.req.valid("json");
   const hash = await hashToken(refresh_token);
 
-  // The token hash identifies the row, so this lookup is pre-tenant by design.
+  // PRE-TENANT: the refresh-token hash is the only input. The row it finds is
+  // what tells us the tenant, so this lookup cannot run under RLS.
   const row = await withSystem(c.env, async (sql) => {
     const rows = await sql<{ id: string; user_id: string; company_id: string }[]>`
       SELECT id, user_id, company_id
@@ -159,14 +173,32 @@ authRoutes.post("/refresh", zValidator("json", RefreshBody, validationHook), asy
 
   if (!row) throw Errors.unauthorized("Invalid or expired refresh token.");
 
-  const user = await withSystem(c.env, (sql) => findUserById(sql, row.user_id));
+  // The refresh row carries the tenant, so the *reload* of the user can run as
+  // that user: `users_select` lets a user read their own row
+  // (`id = current_user_id()`), which is exactly the access needed here.
+  // Roles are not known yet, so the claim carries only company + identity; the
+  // RBAC middleware re-reads the roles from the database on every request anyway.
+  const identityClaims: Claims = {
+    sub: row.user_id,
+    app_metadata: {
+      company_id: row.company_id,
+      user_id: row.user_id,
+      roles: [],
+      branch_ids: [],
+    },
+  };
+
+  const user = await withRole(c.env, identityClaims, (sql) => findUserById(sql, row.user_id));
   if (!user || !user.is_active) throw Errors.unauthorized("User is no longer active.");
+
+  // From here the user is fully known, so real claims replace the identity stub.
+  const claims = claimsFor(user);
 
   // Rotate: revoke the old row, mint a new one, in one transaction.
   const nextToken = newRefreshToken();
   const nextHash = await hashToken(nextToken);
 
-  await withSystem(c.env, async (sql) => {
+  await withRole(c.env, claims, async (sql) => {
     await sql`UPDATE refresh_tokens SET revoked_at = now() WHERE id = ${row.id}::uuid`;
     await sql`
       INSERT INTO refresh_tokens (company_id, user_id, token_hash, expires_at, user_agent, ip)
@@ -179,7 +211,7 @@ authRoutes.post("/refresh", zValidator("json", RefreshBody, validationHook), asy
     `;
   });
 
-  const accessToken = await signAccessToken(c.env, claimsFor(user));
+  const accessToken = await signAccessToken(c.env, claims);
 
   return c.json(
     {
@@ -204,14 +236,14 @@ authRoutes.post(
 
     if (refresh_token) {
       const hash = await hashToken(refresh_token);
-      await withSystem(c.env, async (sql) => {
+      await withRole(c.env, claims, async (sql) => {
         await sql`
         UPDATE refresh_tokens SET revoked_at = now()
          WHERE token_hash = ${hash} AND user_id = ${claims.app_metadata.user_id}::uuid
       `;
       });
     } else if (all_sessions) {
-      await withSystem(c.env, async (sql) => {
+      await withRole(c.env, claims, async (sql) => {
         await sql`
         UPDATE refresh_tokens SET revoked_at = now()
          WHERE user_id = ${claims.app_metadata.user_id}::uuid AND revoked_at IS NULL
@@ -219,7 +251,7 @@ authRoutes.post(
       });
     } else {
       // Revoke the session family by user; a logout with no token is "this device".
-      await withSystem(c.env, async (sql) => {
+      await withRole(c.env, claims, async (sql) => {
         await sql`
         UPDATE refresh_tokens SET revoked_at = now()
          WHERE user_id = ${claims.app_metadata.user_id}::uuid AND revoked_at IS NULL
@@ -236,7 +268,9 @@ authRoutes.post(
 authRoutes.get("/me", requireAuth, async (c) => {
   const claims = c.get("claims");
 
-  const user = await withSystem(c.env, (sql) => findUserById(sql, claims.app_metadata.user_id));
+  const user = await withRole(c.env, claims, (sql) =>
+    findUserById(sql, claims.app_metadata.user_id),
+  );
   if (!user) throw Errors.notFound("User");
 
   const roles = user.roles as Role[];
@@ -278,7 +312,7 @@ authRoutes.post("/2fa/setup", requireAuth, async (c) => {
   const claims = c.get("claims");
   const secret = stubTotpSecret();
 
-  await withSystem(c.env, async (sql) => {
+  await withRole(c.env, claims, async (sql) => {
     await sql`
       UPDATE users SET two_factor_secret = ${secret}
        WHERE id = ${claims.app_metadata.user_id}::uuid
@@ -305,7 +339,9 @@ authRoutes.post(
     const claims = c.get("claims");
     const { code } = c.req.valid("json");
 
-    const user = await withSystem(c.env, (sql) => findUserById(sql, claims.app_metadata.user_id));
+    const user = await withRole(c.env, claims, (sql) =>
+      findUserById(sql, claims.app_metadata.user_id),
+    );
     if (!user?.two_factor_secret) {
       throw Errors.badRequest(
         "Two-factor is not set up for this account.",

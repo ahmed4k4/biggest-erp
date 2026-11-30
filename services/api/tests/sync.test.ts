@@ -117,7 +117,6 @@ describe("POST /v1/sync/push", () => {
       token: device.token,
       body: { entries: [attendanceEntry()] },
     });
-    if (res.status !== 200) console.log("ATT_RESP", res.status, await res.clone().text());
     expect(res.status).toBe(200);
     const body = (await res.json()) as { results: { status: string }[] };
     expect(body.results[0]!.status).toBe("APPLIED");
@@ -312,7 +311,6 @@ describe("E2E: 10 customers + 10 attendance, pulled in 2 pages", () => {
     ];
 
     const push = await call("POST", "/v1/sync/push", { token: device.token, body: { entries } });
-    if (push.status !== 200) console.log("E2E_BODY", push.status, await push.clone().text());
     const pushed = (await push.json()) as { results: { status: string }[] };
     expect(pushed.results).toHaveLength(20);
     expect(pushed.results.every((r) => r.status === "APPLIED")).toBe(true);

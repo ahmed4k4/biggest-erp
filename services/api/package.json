@@ -17,6 +17,7 @@
     "@biggest/core": "workspace:*",
     "@biggest/sync": "workspace:*",
     "@hono/zod-validator": "0.7.2",
+    "bcryptjs": "3.0.2",
     "hono": "4.10.8",
     "jose": "6.1.0",
     "postgres": "3.4.7",

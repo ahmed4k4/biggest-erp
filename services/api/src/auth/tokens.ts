@@ -116,3 +116,24 @@ export function generateTotpSecret(): string {
 }
 /** Exported for tests only: round-trip a base64url token. */
 export const __test = { toBase64url, fromBase64url };
+
+/**
+ * A fresh opaque refresh token: 32 bytes of CSPRNG output, base64url.
+ *
+ * The caller stores `hashToken(token)` in `refresh_tokens` and returns the raw
+ * token exactly once — so a database dump cannot be replayed as live sessions.
+ */
+export function newRefreshToken(): string {
+  return randomToken(32);
+}
+
+/**
+ * A fresh device token for `POST /v1/devices` registration.
+ *
+ * Deliberately *not* a JWT: a device holds one opaque secret and the server looks
+ * it up by hash, so rotation is one UPDATE and revocation is immediate — a JWT
+ * would remain valid until it expired.
+ */
+export function newDeviceToken(): string {
+  return randomToken(32);
+}

@@ -81,8 +81,12 @@ export class EnvValidationError extends Error {
 /**
  * Parse raw bindings into `Env`. Throws `EnvValidationError` listing **every**
  * problem, so a misconfigured deploy is fixed in one pass.
+ *
+ * Accepts `unknown` deliberately: the two callers (the Worker's `fetch` and the
+ * Hono middleware) both see an untyped bag of strings, and narrowing belongs
+ * here, once, rather than in a cast at each call site.
  */
-export function parseEnv(raw: Bindings): Env {
+export function parseEnv(raw: unknown): Env {
   const result = EnvSchema.safeParse(raw);
   if (!result.success) {
     throw new EnvValidationError(
@@ -90,6 +94,8 @@ export function parseEnv(raw: Bindings): Env {
     );
   }
   const v = result.data;
+  // KV bindings are objects, not strings, so they are copied rather than parsed.
+  const bindings = (raw ?? {}) as Partial<Bindings>;
   const origins = v.ALLOWED_ORIGINS.split(",")
     .map((o) => o.trim())
     .filter(Boolean);
@@ -108,7 +114,24 @@ export function parseEnv(raw: Bindings): Env {
     ALLOWED_ORIGINS: origins,
     JWT_ISSUER: v.JWT_ISSUER,
     JWT_AUDIENCE: v.JWT_AUDIENCE,
-    IDEMPOTENCY_KV: raw.IDEMPOTENCY_KV,
-    RATELIMIT_KV: raw.RATELIMIT_KV,
+    IDEMPOTENCY_KV: bindings.IDEMPOTENCY_KV,
+    RATELIMIT_KV: bindings.RATELIMIT_KV,
   };
 }
+
+/**
+ * The CORS allow-list, as the Hono `cors()` middleware wants it.
+ *
+ * A production environment never gets `*`: the parser rejects a wildcard there,
+ * because a credentialed cross-origin request to `*` is both invalid per spec
+ * and a data-exfiltration footgun. Development keeps the option so a local
+ * store/admin on an unexpected port still works.
+ */
+export function corsOrigins(env: Env): string[] {
+  return env.ENVIRONMENT === "production"
+    ? env.ALLOWED_ORIGINS.filter((o) => o !== "*")
+    : env.ALLOWED_ORIGINS;
+}
+
+/** Backwards-compatible alias for the error raised on invalid configuration. */
+export { EnvValidationError as EnvError };

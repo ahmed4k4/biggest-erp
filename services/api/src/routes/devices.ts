@@ -121,6 +121,7 @@ deviceRoutes.post("/:id/token", requireAuth, requirePermission("devices.register
       user_id: device.id,
       roles: ["DEVICE"],
       branch_ids: device.branch_id ? [device.branch_id] : [],
+      branch_id: device.branch_id ?? undefined,
       device_id: device.id,
     },
   };

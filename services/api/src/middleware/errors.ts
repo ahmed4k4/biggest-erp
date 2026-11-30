@@ -90,11 +90,20 @@ export const onError: ErrorHandler<AppEnv> = (err, c) => {
     route: `${c.req.method} ${instance}`,
     user_id: claims?.app_metadata.user_id ?? null,
     error: err instanceof Error ? err.message : String(err),
+    name: err instanceof Error ? err.name : undefined,
     stack: err instanceof Error ? err.stack : undefined,
   });
 
   return c.json(
-    problem(500, "INTERNAL_ERROR", "An unexpected error occurred. Quote the request id.", instance),
+    problem(
+      500,
+      "INTERNAL_ERROR",
+      "An unexpected error occurred. Quote the request id.",
+      instance,
+      process.env.NODE_ENV === "test"
+        ? { errors: [{ path: "debug", message: err instanceof Error ? err.message : String(err) }] }
+        : {},
+    ),
     500,
   ) as never;
 };

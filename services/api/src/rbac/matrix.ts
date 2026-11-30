@@ -133,6 +133,9 @@ export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
     "returns.write",
     "settings.read",
     "grants.request",
+    // A cashier may *see their own* grants (e.g. a discount override they asked
+    // for) and may consume one; `grants.read_all` is what they must not have.
+    "grants.read_own",
   ]),
 
   DEVICE: new Set<Permission>([

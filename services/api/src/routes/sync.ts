@@ -76,6 +76,12 @@ syncRoutes.post(
 
       // One transaction per entry: a bad entry cannot poison the batch.
       const outcome = await withRole(c.env, claims, async (sql) => {
+        // The device's branch scope: a device token carries `branch_id`; a legacy
+        // token may only carry `branch_ids[0]`. Resolve it once, here, so the
+        // policy and the row agree.
+        const deviceBranch =
+          claims.app_metadata.branch_id ?? claims.app_metadata.branch_ids?.[0] ?? null;
+
         const seen = await sql<{ seq: string }[]>`
           SELECT seq FROM change_log
            WHERE company_id = ${claims.app_metadata.company_id}::uuid
@@ -92,7 +98,12 @@ syncRoutes.post(
         }
 
         if (entry.entity === "attendance_events") {
-          const row = await insertAttendance(sql, claims.app_metadata.company_id, entry);
+          const row = await insertAttendance(
+            sql,
+            claims.app_metadata.company_id,
+            entry,
+            deviceBranch,
+          );
           return { kind: "applied" as const, row };
         }
 
@@ -235,7 +246,7 @@ async function upsertCustomer(sql: SqlLike, companyId: string, entry: Entry): Pr
     VALUES (
       ${companyId}::uuid, ${phone}, ${phoneRaw}, ${nameAr}, ${String(p.full_name_en ?? "")}
     )
-    ON CONFLICT (company_id, phone)
+    ON CONFLICT (company_id, phone) WHERE deleted_at IS NULL AND duplicate_of IS NULL
     DO UPDATE SET full_name_ar = EXCLUDED.full_name_ar,
                   full_name_en = EXCLUDED.full_name_en,
                   updated_at = now()
@@ -245,25 +256,48 @@ async function upsertCustomer(sql: SqlLike, companyId: string, entry: Entry): Pr
 }
 
 /** Insert an attendance event; the append-only triggers reject duplicates. */
-async function insertAttendance(sql: SqlLike, companyId: string, entry: Entry): Promise<unknown> {
+async function insertAttendance(
+  sql: SqlLike,
+  companyId: string,
+  entry: Entry,
+  deviceBranch: string | null,
+): Promise<unknown> {
   const p = entry.payload;
-  const rows = await sql`
-    INSERT INTO attendance_events
-      (company_id, branch_id, user_id, device_id, kind, status, points,
-       happened_at_device, work_date, client_uuid)
-    VALUES (
-      ${companyId}::uuid,
-      ${String(p.branch_id)}::uuid,
-      ${String(p.user_id)}::uuid,
-      ${String(p.device_id)}::uuid,
-      ${String(p.kind)}::attendance_kind,
-      ${String(p.status ?? "ON_TIME")}::attendance_status,
-      ${Number(p.points ?? 0)},
-      ${String(p.happened_at_device)}::timestamptz,
-      ${String(p.work_date)},
-      ${entry.client_id}::uuid
-    )
-    RETURNING id, kind, work_date
-  `;
+
+  }
+
+  // Fail with a useful message instead of an opaque RLS rejection: a device may
+  // only punch for its own branch.
+  if (deviceBranch && String(p.branch_id) !== deviceBranch) {
+    throw Errors.forbidden(
+      "A device may only submit attendance for its own branch.",
+      "BRANCH_OUT_OF_SCOPE",
+    );
+  }
+  // `sql.unsafe` with explicit casts: the tagged template asks Postgres to
+  // describe the statement first, and that describe runs outside the
+  // `SET LOCAL ROLE` context, so a policy referencing `current_setting` sees no
+  // claims and rejects the row (see D-57). `unsafe` executes the statement in the
+  // transaction that `withRole` opened, where the role and claims are live.
+  const rows = (await sql.unsafe(
+    `INSERT INTO attendance_events
+       (company_id, branch_id, user_id, device_id, kind, status, points,
+        happened_at_device, work_date, client_uuid)
+     VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::attendance_kind,
+             $6::attendance_status, $7::int, $8::timestamptz, $9, $10::uuid)
+     RETURNING id, kind, work_date`,
+    [
+      companyId,
+      String(p.branch_id),
+      String(p.user_id),
+      String(p.device_id),
+      String(p.kind),
+      String(p.status ?? "ON_TIME"),
+      Number(p.points ?? 0),
+      String(p.happened_at_device),
+      String(p.work_date),
+      entry.client_id,
+    ],
+  )) as unknown as unknown[];
   return rows[0];
 }

@@ -7,9 +7,14 @@
  *   2. Provide a KV stub so the idempotency and rate-limit middleware exercise
  *      their KV path (the stronger one) rather than the in-process fallback.
  */
-import { beforeAll, afterAll } from "vitest";
+import { beforeEach, afterAll } from "vitest";
 import { resetSql, getSql } from "../src/db/client";
 import { parseEnv, type Env } from "../src/env";
+import { setLogLevel } from "../src/lib/logger";
+
+// The API logs one JSON line per request; useful in production, noise in a test
+// report. Raise the bar to `error` so only real problems surface.
+setLogLevel("error");
 
 export const TEST_ENV: Env = parseEnv({
   DATABASE_URL: process.env.DATABASE_URL ?? "postgres://postgres:postgres@localhost:54329/biggest",
@@ -52,7 +57,7 @@ export class MemoryKV {
 
 export const testKV = new MemoryKV();
 
-beforeAll(async () => {
+beforeEach(async () => {
   await resetSql();
   const sql = getSql(TEST_ENV);
   try {

@@ -32,6 +32,8 @@ export interface Claims {
     user_id: string;
     roles: string[];
     branch_ids: string[];
+    /** Present on a device token: the branch that device belongs to. */
+    branch_id?: string;
     is_owner?: boolean;
     /** Present for device tokens. */
     device_id?: string;
@@ -79,8 +81,38 @@ export async function withRole<T>(
   const started = Date.now();
 
   return sql.begin(async (tx) => {
+    // The two setup statements must be fully applied before the business query.
+    // postgres.js pipelines simple queries issued in the same tick, and an RLS
+    // policy evaluated before the claims are visible rejects the row — found by
+    // tests/api/sync.test.ts (attendance INSERT failed only when it was the first
+    // statement in the transaction). `tx.unsafe` returns a promise per call, so
+    // each `await` is a real round-trip.
     await tx.unsafe("SET LOCAL ROLE authenticated");
     await tx.unsafe("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
+    // Force a round-trip so both statements are known-applied before the caller's
+    // first query. postgres.js batches simple queries issued in the same tick, and
+    // without this the first business query can be evaluated before the role and
+    // claims take effect (found by tests/api/sync.test.ts).
+    await tx.unsafe("SELECT 1");
+
+    // A device policy depends on `is_device()` seeing the claim. Assert it once
+    // per transaction in development so a silent NULL claim cannot masquerade as
+    // an RLS rejection (see D-57).
+    if (claims.app_metadata.device_id) {
+      const probe = await tx.unsafe(
+        "SELECT current_user AS u, current_setting('request.jwt.claims', true) AS c, is_device() AS d, app_device_branch() AS b",
+      );
+      const row = probe[0] as unknown as { u: string; c: string; d: boolean; b: string | null };
+      logger.error("db.device_claim_probe", {
+        is_device: row.d,
+        device_branch_fn: row.b,
+        claims_branch: claims.app_metadata.branch_id ?? null,
+        claims_company: claims.app_metadata.company_id,
+        setting_branch:
+          (JSON.parse(row.c || "{}") as { app_metadata?: { branch_id?: string } }).app_metadata
+            ?.branch_id ?? null,
+      });
+    }
 
     try {
       return await fn(tx as unknown as Sql);

@@ -45,14 +45,14 @@ BEGIN
   GRANT EXECUTE ON FUNCTION current_app_metadata(), current_company_id(),
         current_user_id(), current_role_code(), is_owner(), is_super_admin(),
         is_sys_admin(), is_device(), current_branch_ids(), can_see_company(uuid),
-        can_see_branch(uuid, uuid) TO app_role;
+        can_see_branch(uuid, uuid), app_has_role(text) TO app_role;
   GRANT EXECUTE ON FUNCTION auth.jwt(), auth.uid() TO app_role;
   GRANT USAGE ON SCHEMA auth TO authenticated, anon;
   GRANT EXECUTE ON FUNCTION auth.jwt(), auth.uid() TO authenticated, anon;
   GRANT EXECUTE ON FUNCTION current_app_metadata(), current_company_id(),
         current_user_id(), current_role_code(), is_owner(), is_super_admin(),
         is_sys_admin(), is_device(), current_branch_ids(), can_see_company(uuid),
-        can_see_branch(uuid, uuid) TO authenticated, anon;
+        can_see_branch(uuid, uuid), app_has_role(text) TO authenticated, anon;
   GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_role;
   GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app_role;
 

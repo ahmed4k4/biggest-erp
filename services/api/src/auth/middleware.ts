@@ -21,9 +21,18 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   const token = header.slice("Bearer ".length).trim();
   try {
     const payload = await verifyAccessToken(c.env, token);
+    const meta = payload.app_metadata as Record<string, unknown>;
     const claims: Claims = {
       sub: payload.sub,
-      app_metadata: payload.app_metadata,
+      app_metadata: {
+        company_id: String(meta.company_id),
+        user_id: String(meta.user_id),
+        roles: Array.isArray(meta.roles) ? (meta.roles as string[]) : [],
+        branch_ids: Array.isArray(meta.branch_ids) ? (meta.branch_ids as string[]) : [],
+        ...(meta.branch_id ? { branch_id: String(meta.branch_id) } : {}),
+        ...(meta.device_id ? { device_id: String(meta.device_id) } : {}),
+        ...(typeof meta.is_owner === "boolean" ? { is_owner: meta.is_owner } : {}),
+      },
     };
     c.set("claims", claims);
     c.set("jti", String(payload.jti ?? ""));

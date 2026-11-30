@@ -592,24 +592,42 @@ async function seed(): Promise<void> {
     );
 
     /* 12. customers ------------------------------------------------------ */
+    // `duplicate_of` is set at INSERT time, not by a follow-up UPDATE: a partial
+    // unique index on (company_id, phone) excludes duplicates, and the canonical
+    // row must land before its twin points at it. Inserting all rows first would
+    // put two rows with the same phone in the canonical slot and violate it.
     const customers = buildCustomers(rng, CUSTOMER_COUNT, false);
     const customerIds = new Map<number, string>();
+    for (const [i, c] of customers.entries()) {
+      customerIds.set(i, nextId("customer", i + 1));
+    }
+
+    const canonicalRows: unknown[][] = [];
+    const duplicateRows: unknown[][] = [];
+
+    for (const [i, c] of customers.entries()) {
+      const row = [
+        customerIds.get(i),
+        companyId,
+        normalisePhone(c.phoneRaw),
+        c.phoneRaw,
+        c.nameAr,
+        c.nameEn,
+      ];
+      if (c.duplicateOf === undefined) canonicalRows.push(row);
+      else duplicateRows.push([...row, customerIds.get(c.duplicateOf)]);
+    }
+
     await insertMany(
       "customers",
       ["id", "company_id", "phone", "phone_raw", "full_name_ar", "full_name_en"],
-      customers.map((c, i) => {
-        const id = nextId("customer", i + 1);
-        customerIds.set(i, id);
-        return [id, companyId, normalisePhone(c.phoneRaw), c.phoneRaw, c.nameAr, c.nameEn];
-      }),
+      canonicalRows,
     );
-    for (const [i, c] of customers.entries()) {
-      if (c.duplicateOf === undefined) continue;
-      await q("UPDATE customers SET duplicate_of = $1 WHERE id = $2", [
-        customerIds.get(c.duplicateOf),
-        customerIds.get(i),
-      ]);
-    }
+    await insertMany(
+      "customers",
+      ["id", "company_id", "phone", "phone_raw", "full_name_ar", "full_name_en", "duplicate_of"],
+      duplicateRows,
+    );
 
     await q("SELECT grant_app_role()");
     await q("COMMIT");

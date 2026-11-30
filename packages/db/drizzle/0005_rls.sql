@@ -79,7 +79,28 @@ $$;
 
 CREATE OR REPLACE FUNCTION current_role_code()
 RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, auth AS $$
-  SELECT current_app_metadata() ->> 'role';
+  -- Tokens carry `roles` (a person may hold several); older/device tokens carry
+  -- `role` (a single value). Accept both, preferring the array's first entry.
+  SELECT coalesce(
+    current_app_metadata() ->> 'role',
+    current_app_metadata() -> 'roles' ->> 0
+  );
+$$;
+
+/** True when ANY of the caller's roles matches — the array form of a role test. */
+CREATE OR REPLACE FUNCTION app_has_role(p_role text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, auth AS $$
+  SELECT coalesce(
+    CASE
+      WHEN jsonb_typeof(current_app_metadata() -> 'roles') = 'array'
+        THEN EXISTS (
+          SELECT 1 FROM jsonb_array_elements_text(current_app_metadata() -> 'roles') AS r
+           WHERE r = p_role
+        )
+      ELSE current_app_metadata() ->> 'role' = p_role
+    END,
+    false
+  );
 $$;
 
 CREATE OR REPLACE FUNCTION is_owner()
@@ -89,17 +110,17 @@ $$;
 
 CREATE OR REPLACE FUNCTION is_super_admin()
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, auth AS $$
-  SELECT current_role_code() = 'SYS_SUPER_ADMIN';
+  SELECT app_has_role('SYS_SUPER_ADMIN');
 $$;
 
 CREATE OR REPLACE FUNCTION is_sys_admin()
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, auth AS $$
-  SELECT current_role_code() IN ('SYS_ADMIN', 'SYS_SUPER_ADMIN');
+  SELECT app_has_role('SYS_ADMIN') OR app_has_role('SYS_SUPER_ADMIN');
 $$;
 
 CREATE OR REPLACE FUNCTION is_device()
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, auth AS $$
-  SELECT current_role_code() = 'DEVICE';
+  SELECT app_has_role('DEVICE');
 $$;
 
 /** The branch ids this caller may touch, from `app_metadata.branch_ids`. */

@@ -183,8 +183,12 @@ export async function loadFixtures(): Promise<Fixtures> {
   return fixtures;
 }
 
-/** Sign a token for a role's fixture user. */
+/** Sign a token for a role's fixture user. `DEVICE` uses a real device token. */
 export async function tokenFor(role: Role): Promise<string> {
+  if (role === "DEVICE") {
+    const device = await deviceToken("rbac-device-principal");
+    return device.token;
+  }
   const f = await loadFixtures();
   const user = f.users[role];
   if (!user) throw new Error(`No fixture for role ${role}`);
@@ -222,6 +226,7 @@ export async function deviceToken(label = "test-device"): Promise<{ id: string; 
       user_id: deviceId,
       roles: ["DEVICE"],
       branch_ids: [f.branches[0]!],
+      branch_id: f.branches[0]!,
       device_id: deviceId,
     },
   });

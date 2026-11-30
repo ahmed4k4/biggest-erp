@@ -45,6 +45,8 @@ const suites = [
   ["invariants", join(repoRoot, "supabase", "tests", "invariants.sql")],
   ["rls", join(repoRoot, "supabase", "tests", "rls.sql")],
   ["transactions", join(repoRoot, "supabase", "tests", "transactions.sql")],
+  // Phase 4: RLS as the API's connection sees it (owner + SET LOCAL ROLE + claims).
+  ["api_rls", join(repoRoot, "supabase", "tests", "api_rls.sql")],
 ];
 
 let failed = 0;
@@ -59,7 +61,13 @@ for (const [name, file] of suites.slice(1)) {
   const result = psql(sql);
   const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
 
-  const passes = [...output.matchAll(/PASS\s+(.+)/g)].map((m) => m[1].trim());
+  // `api_rls.sql` reports through DO blocks as "ASSERT n PASS: ..."; the other
+  // suites use the `_assert.sql` helper, whose PASS string is echoed (leading
+  // spaces collapsed by psql's column formatting). Match either form.
+  const passes = [
+    ...output.matchAll(/(?:^|NOTICE:\s+)PASS\s+(.+)/gm),
+    ...output.matchAll(/ASSERT \d+ PASS:\s*(.+)/g),
+  ].map((m) => m[1].trim());
   const assertion = output.match(/ASSERTION FAILED: (.+)/);
 
   if (result.status !== 0) {

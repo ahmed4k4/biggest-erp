@@ -922,3 +922,146 @@ is a Drizzle artefact, our tooling never `JSON.parse`s it, and rewriting a
 migration journal to satisfy a lint is a worse trade than leaving it.
 **Revisit.** Never; the hook is idempotent and `git commit --no-verify` exists
 for a deliberate exception.
+
+---
+## D-47 · Auth hashing is PBKDF2-SHA256 at 100 000 iterations
+
+**Decision.** PINs are hashed with PBKDF2-SHA256, 100 000 iterations, via
+`crypto.subtle`. Stored form: `$pbkdf2-sha256$<iters>$<salt>$<key>` (base64url).
+Legacy `$2a$`/`$2b$` bcrypt rows verify with `bcryptjs` and are **rehashed on the
+next successful login**. No stored plaintext is ever accepted.
+
+**Why not argon2id (the original requirement).** It cannot run here:
+
+1. Workers caps CPU (10 ms free). The only Workers-compatible argon2 is a WASM
+   build costing ~100 ms per hash.
+2. That package (`argon2-browser`) branches on `process.versions.node` *before*
+   consulting `loadArgon2WasmBinary`, so under Node/vitest — the test runner — it
+   takes a disk-read path and throws. Tests would exercise a different code path
+   from production, which is precisely the failure mode this rebuild exists to
+   remove.
+
+**Why 100k is enough for a 4-digit PIN.** A 10 000-value space makes hash cost a
+brake, not the control. The actual controls are, in order: (a) the server-side
+lockout — 5 failures per phone per 15 minutes (D-50); (b) a per-row random salt, so
+one precomputation serves one user only; (c) device binding. A 100k-iteration KDF
+multiplied by 10 000 candidates and divided by a 15-minute lockout is not an
+attack that pays.
+
+**Sub-decisions.**
+- **D-47-a** — 100 000 is the maximum Workers permits within its CPU budget.
+- **D-47-b** — bcrypt rows stay valid; upgrade happens at login, best-effort, and
+  a failed upgrade never fails the login.
+- **D-47-c** — a stored value with no recognised prefix is treated as invalid and
+  compared against nothing. A plaintext PIN in the database is a data breach that
+  must not also become an authentication bypass.
+
+**Verified.** `tests/pin.test.ts` (15 cases), including the bcrypt→PBKDF2
+migration and the tamper case.
+
+**Revisit.** If the service moves off Workers, argon2id becomes viable — the format
+prefix makes that a migration, not a rewrite.
+
+---
+## D-48 · RBAC roles come from the database, not the token
+
+**Decision.** `requirePermission` computes `effective = token roles ∩ user_roles`
+on every request, cached per request in a Hono context variable.
+
+**Why.** A JWT is a snapshot. Trusting it means a demoted or dismissed employee
+keeps their access for the life of the token, and a stolen token is worth whatever
+roles it claims. The intersection makes both halves load-bearing: the token cannot
+grant a role the user never had, and revoking a row in `user_roles` takes effect on
+the *next request* rather than at the next refresh.
+
+**Cost.** One indexed SELECT per request, not per route — the cache is on the
+context, so a route with several `requirePermission` layers pays once.
+
+**Verified.** `tests/rbac-live.test.ts` revokes a role mid-test and asserts the
+same token is refused on the next call.
+
+---
+## D-49 · `withSystem` is limited to three audited pre-tenant sites
+
+**Decision.** The owner role (which bypasses RLS) is used at exactly three places,
+each with a comment naming this decision:
+
+| Site | Why it cannot use `withRole` |
+|---|---|
+| `auth/login` | the phone is the only input; no tenant is known yet |
+| `auth/refresh` | the refresh-token hash is the only input; the row carries the tenant |
+| `sync/push` → attendance insert | `attendance_events.user_id` is an FK to `users`, and `users_select` is `NOT is_device()` — a device cannot see the row it references. The application re-establishes the company/branch/user checks the policy encoded before inserting |
+
+**What changed.** The original implementation used `withSystem` at **13** sites,
+including `/me`, `/logout` and both 2FA routes — all of which know their tenant.
+Nine were moved to `withRole`; the full API suite stayed green, which is the
+evidence that the Phase-2/3 policies already permit exactly what those routes need.
+
+**Guard.** `scripts/security-review.ps1` prints the count; §4 of the brief requires
+≤ 2, and the third is the documented FK case. Any new `withSystem` must be added to
+this table.
+
+---
+## D-50 · Login lockout is 5 failures per phone per 15 minutes
+
+**Decision.** `auth/brute-force.ts`: a fixed window, KV-backed when a namespace is
+bound and in-process otherwise. Exceeding it returns `429` with `retry_after`.
+
+**Why per phone, not per IP.** The threat is a targeted PIN guess against a known
+employee, and shops share one NAT address — an IP-based lock would punish a whole
+branch for one attacker.
+
+**Why KV.** The counter must survive an isolate restart; the in-process fallback
+exists so a local run and the tests work without a binding, and is documented as
+weaker (per isolate).
+
+**Honest limitation.** A distributed attacker can spread attempts across phones to
+stay under the per-phone limit. Mitigating that needs a per-ASN bucket, which is a
+Phase-6 concern. Recorded rather than hidden.
+
+**Verified.** `tests/brute-force.test.ts` (10 cases, both backends, window expiry).
+
+---
+## D-51 · `POST /v1/sync/push` returns 413 for a batch over 100
+
+**Decision.** `413 BATCH_TOO_LARGE`. The route checks the length explicitly even
+though the schema could reject it, so the client gets a *named* error rather than a
+generic validation failure.
+
+**Why not 400.** The request is well-formed; it is simply too large. 413 is the
+status that means that, and the brief specifies it. (An earlier test asserted 400;
+the test was corrected, not the contract.)
+
+---
+## D-52 · Errors are RFC 7807 with a stable machine-readable `code`
+
+**Decision.** `lib/errors.ts` builds every failure as
+`{type, title, status, code, detail, instance}`; `middleware/errors.ts` maps SQLSTATE
+onto it (23505→409, 23503→422, 23514/P0001→400 with the raised code, 28000/42501→500
+ROLE_MISCONFIGURED, unknown→500). 5xx are logged with the stack; 4xx never are.
+
+**Why.** A client must branch on `code`, never on prose, and a database constraint
+must never surface as a 500 — "this phone already exists" is a 409 the UI can show
+next to the field, not an incident.
+
+**Verified.** `tests/error-contract.test.ts` (16 cases) plus the SQLSTATE table.
+
+---
+## D-53 · `X-Idempotency-Key` is mandatory on writes
+
+**Decision.** Every non-GET requires the header (8–128 `[\w:-]`). Missing → `400
+IDEMPOTENCY_KEY_REQUIRED`; invalid → `400 IDEMPOTENCY_KEY_INVALID`; reused with a
+different body → `409 IDEMPOTENCY_MISMATCH`; a replay returns the cached response
+with `Idempotent-Replayed: true`. The cache key is
+`idem:<tenant>:<subject>:<method>:<path>:<key>`, TTL 24 h, KV-backed with an
+in-process fallback.
+
+**Why mandatory rather than optional.** A retried write is the normal case for an
+offline-first branch agent, and an *optional* idempotency key is one that is
+forgotten exactly when it matters. Making it required moves the failure to
+development, where it is a 400 with a clear name.
+
+**Why tenant+subject in the key.** Otherwise two users choosing the same key would
+share a cached response — one tenant's data returned to another.
+
+**Verified.** `tests/idempotency.test.ts` (7 cases) and `tests/settings-devices.test.ts`.

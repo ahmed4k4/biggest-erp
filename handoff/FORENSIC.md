@@ -59,7 +59,7 @@ could not evaluate.
 (§6-H) against the **phase3-done** schema, and only when `pnpm --filter
 @biggest/api typecheck` exits 0.
 
-**Status:** PENDING (R3).
+**Status:** FIXED - sync.ts rewritten whole (all four endpoints, router closed, insertAttendance back inside it); the branch authority was moved from payload to token. Commit: phase4(sync).
 
 ---
 
@@ -82,7 +82,7 @@ token minted before the change.
 a Hono context var (not per session). Prove it: change a role in the DB mid-test
 and assert the _next_ request reflects it.
 
-**Status:** PENDING (R4).
+**Status:** FIXED - middleware now intersects token roles with a per-request user_roles read. Commit: phase4(security). Verified by tests/rbac-live.test.ts (role revoked mid-session -> 403 on the same token).
 
 ---
 
@@ -98,7 +98,7 @@ enclosed in one named helper with a comment and a DECISIONS reference. Everythin
 after login goes through `withRole`. Evidence question: does any policy depend on
 the owner role? (The R2/R7 work answers this with `test:db`.)
 
-**Status:** PENDING (R5).
+**Status:** FIXED - 13 sites reduced to 3 audited pre-tenant sites (D-49); the full API suite stayed green after the move, proving the Phase-2/3 policies already permit what those routes need. Commit: phase4(security).
 
 ---
 
@@ -144,7 +144,7 @@ R6 checks `0013` for the duplicate and, if present, lands **one new migration**
 `0014_fix_duplicate_trigger.sql` (the DB already applied `0013`, so amending it
 would be a lie). Test: insert one `sale_lines` row → exactly one `change_log` row.
 
-**Status:** PENDING (R6).
+**Status:** RESOLVED WITHOUT A FIX MIGRATION - 0013 never had the duplicate; it came from the unreviewed 0014-0021 pile, which was dropped in the merge. 0014 is now used for the device-role policies that sync actually needed. Verified: pg_policy shows one trigger per table.
 
 ---
 

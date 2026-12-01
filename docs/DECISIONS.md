@@ -1065,3 +1065,80 @@ development, where it is a 400 with a clear name.
 share a cached response — one tenant's data returned to another.
 
 **Verified.** `tests/idempotency.test.ts` (7 cases) and `tests/settings-devices.test.ts`.
+
+---
+
+## Phase 5 Part 1 (prompt #6) — decisions taken while unblocking Q2
+
+## D-54 · Q2 is resolved with **Option C**: one SECURITY DEFINER orchestrator per write path
+
+**Context.** `inventory_movements` is append-only and has **no INSERT policy**, and
+every ledger trigger (`fn_sale_post_ledger`, `fn_sale_lines_post_on_insert`,
+`fn_transfer_post_ledger`) is SECURITY INVOKER. Under `SET LOCAL ROLE
+authenticated` — the only mode the Worker may use (D-49) — a sale inserts its
+header, the first line fires the ledger write, and the whole transaction dies with
+`42501`. A sale therefore could not be posted through the API at all.
+
+**Options considered.** (a) an INSERT policy for `authenticated` on the ledger —
+rejected: the ledger is the stock audit trail and the application must not be able
+to fabricate history; (b) `SECURITY DEFINER` triggers — rejected: every caller who
+can insert a sale line could then write a movement, which is exactly what the
+Phase-3 design forbids; (c) one audited entry point per operation.
+
+**Decision.** (c). Migration `0016_security_definer_orchestrators.sql` adds seven
+functions — `fn_post_sale`, `fn_cancel_sale`, `fn_transfer_approve`,
+`fn_transfer_ship`, `fn_transfer_receive`, `fn_transfer_cancel`,
+`fn_create_transfer` — plus two SQL helpers (`fn_claim_company`, `fn_claim_user`,
+`fn_claim_is_company_wide`, `fn_branch_in_scope`). Each is `SECURITY DEFINER` with
+`SET search_path = public, auth`, reads `company_id` / `user_id` / `branch_ids`
+**from `auth.jwt()` and never from a parameter**, rejects with `NO_TENANT_CONTEXT`
+or `SCOPE_VIOLATION` before writing, has `EXECUTE` revoked from `PUBLIC` and granted
+to `authenticated` only, and never writes `inventory_movements` itself — the
+Phase-3 triggers still do, running as the same owner.
+
+**Why the Worker's role is `authenticated` and not `service_role`.** The Worker
+connects as the owner and immediately downgrades with `SET LOCAL ROLE
+authenticated` (D-49). `authenticated` is therefore the role that must hold
+EXECUTE; granting `service_role` would be a second, unused principal.
+
+**Cost accepted.** Business orchestration now lives in PL/pgSQL. It is confined to
+orchestration — scope checks, the invoice number, header + lines — and the
+arithmetic stays in the Phase-3 triggers. Revisit only if the functions grow
+business rules.
+
+**Verified.** `supabase/tests/api_rls.sql` blocks 9–14 and `tests/sales.test.ts` +
+`tests/transfers.test.ts`.
+
+## D-55 · A rejected sale must not consume an invoice number
+
+**Decision.** `fn_post_sale` validates *everything it can* before allocating the
+number: lines present, device known, scope checked. `next_invoice_seq` is
+deliberately **not** rollback-safe (it mimics a sequence, so gaps are expected in
+production), which means any rejection *after* allocation burns a number for good.
+
+**Why it matters.** The first implementation allocated first. With a device that
+was recreated across test runs the sequence restarted per device and every
+rejected attempt still wrote `next_seq`, so the retry collided on
+`sales_invoice_number_uq` — once for the whole batch. The symptom looked like a
+product bug and was an ordering bug in the function.
+
+**Verified.** `tests/sync.test.ts > sync push — sales and transfers (Phase 5)` (6
+cases) fails before the reorder and passes after it.
+
+## D-56 · Per-IP login limit is additive to the per-phone lockout
+
+**Decision.** `POST /v1/auth/login` checks **five attempts per IP per 15 minutes**
+*before* the per-phone rule (D-50), then still applies the per-phone lockout. The
+counter lives beside the per-phone one (`auth/brute-force.ts`, `login_ip:<ip>`), in
+the same KV namespace and with the same reset helper.
+
+**Why additive, not a replacement.** D-50 deliberately chose per-phone because
+shops share a NAT, so an IP lock must not be the *primary* control. But a
+per-phone rule alone does nothing against one source spraying many phones — the
+attack that matters with a public login endpoint. Per-IP is the cheap, broad first
+gate; per-phone stays the targeted one.
+
+**Verified.** `tests/login-ratelimit.test.ts` (4 cases: five failures from one
+address → `429 RATE_LIMITED` + `retry_after`; the block does not leak to another
+address; a valid login passes with room left; the per-phone lockout still fires
+when each attempt comes from a different address).

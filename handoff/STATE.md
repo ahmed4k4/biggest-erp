@@ -1,56 +1,71 @@
-<!-- updated: 2026-11-30T23:45:00+02:00 -->
+<!-- updated: 2026-12-01T04:40:00+02:00 -->
 
 # STATE
 
-> **Release PR open.** `release/v0.4.0` (`701c187`) → `main`. Awaiting CI green,
-> then **squash-merge** (ADR-002) and tag `v0.4.0`. Do not delete the release
-> branch until the tag is pushed.
-> PR body to paste: `handoff/PR-v0.4.0.md`
-> https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.4.0
+> **Phase 5 Part 1 is complete on `develop`.** Q2 is resolved (Option C, D-54):
+> seven SECURITY DEFINER orchestrators in migration `0016`, six new RLS assertion
+> blocks, and the sales/transfers/sync/rate-limit suites that prove them.
+> **One item is blocked on a human:** the `v0.4.0` release PR (Part D) still needs
+> a manual squash-merge — `gh` is not installed. See `handoff/QUESTIONS.md` Q6.
 
-| Field                   | Value                                                                                                                                                                                                |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **phase**               | 5 Part 1 — sales + transfers: **BLOCKED at Q2**                                                                                                                                                      |
-| **branch**              | `develop` (`f219e41`) holds all Phase-5 work; `release/v0.4.0` is release-only                                                                                                                       |
-| **last completed item** | D1–D7 written (services, routes, sync wiring, 0015, per-IP login limit)                                                                                                                              |
-| **next item**           | Resolve **Q2** — the inventory ledger is unwritable by `authenticated`                                                                                                                               |
-| **blocked_by**          | **Q2**: `inventory_movements` has no INSERT policy and every ledger trigger is SECURITY INVOKER, so no sale or transfer can post through the API. Decision needed: Option A, B or C (recommended C). |
-| **safe_to_resume_at**   | `services/api/src/services/sales.ts` → replace the row inserts with one `fn_post_sale` call (Option C)                                                                                               |
-| **tag**                 | `phase4-done`                                                                                                                                                                                        |
+| Field                   | Value                                                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **phase**               | 5 Part 1 — sales + transfers: **COMPLETE** (Part D of prompt #6 is human-blocked)                                                                 |
+| **branch**              | `develop` (`57f7041`); `main` = `7144600` (tag `v0.3.0`), untouched                                                                               |
+| **last completed item** | E — handoff refresh (this file, GIT-LOG, TESTS, DECISIONS, HANDOFF-TO-REVIEWER, BRANCH-CLEANUP, QUESTIONS)                                        |
+| **next item**           | Prompt #7 — Phase 5 Part 2 (cashbox close, attendance corrections, online order lifecycle)                                                        |
+| **blocked_by**          | **Nothing on the code path.** Part D only: the `v0.4.0` PR must be squash-merged by a human, then `v0.4.0` tagged and `develop` back-merged (Q6). |
+| **safe_to_resume_at**   | `services/api/src/services/` → add the Part-2 services, then a new `0022` migration with one orchestrator per write path (D-54 pattern)           |
+| **tag**                 | `phase4-done`; `v0.4.0` **not created** (correct: PR not merged)                                                                                  |
 
 ## verified_commands (right now)
 
-| Command                               | Result                                           |
-| ------------------------------------- | ------------------------------------------------ |
-| `pnpm typecheck`                      | 10/10, 0 errors ✅                               |
-| `pnpm lint`                           | 10/10, 0 warnings ✅                             |
-| `pnpm test:api` (Phase-4 suites only) | 256 passed, 17 files ✅ **no regression**        |
-| `node scripts/validate-workflow.mjs`  | CI workflow structurally valid ✅                |
-| `pnpm test:db`                        | 97/97 ✅ (unchanged; `api_rls` not yet extended) |
-| `pnpm build`                          | 2/2 ✅                                           |
-
-**Not yet green:** `test:api` including the Phase-5 suites — blocked at Q2, so
-`sales.test.ts` / `transfers.test.ts` are not written yet. Writing 38 tests against
-a path that cannot post would only have produced 38 failures.
+| Command                              | Result                                                  |
+| ------------------------------------ | ------------------------------------------------------- |
+| `pnpm typecheck`                     | 10/10, 0 errors ✅                                      |
+| `pnpm lint`                          | 10/10, 0 warnings ✅                                    |
+| `pnpm build`                         | 2/2 ✅                                                  |
+| `pnpm test:core`                     | 150 passed ✅                                           |
+| `pnpm test:db`                       | 103/103 ✅ (89 + **14** `api_rls`)                      |
+| `pnpm test:api`                      | **313 passed, 21 files** ✅                             |
+| coverage (`services/api/src`)        | **90.83% lines · 80.3% branches · 95.34% functions** ✅ |
+| `node scripts/validate-workflow.mjs` | CI workflow structurally valid ✅                       |
 
 ## What is done and proven
 
-- `services/api/src/services/sales.ts`, `transfers.ts` — written, typecheck-clean,
-  scope checks, idempotency, state machine delegation.
-- `services/api/src/routes/sales.ts` — 9 endpoints mounted at `/v1/sales` and
-  `/v1/transfers`.
-- Sync now applies `sales` and `transfers` through the **same** services (D5).
-- Migration `0015` — 3 settings + `next_invoice_seq` as SECURITY DEFINER (proven
-  necessary: the function was unusable under RLS).
-- Per-IP login limit (D7/D-56) with a KV-aware test reset.
+- **Part B — orchestrators.** `packages/db/drizzle/0016_security_definer_orchestrators.sql`
+  (applied; the journal has 23 rows). `fn_post_sale`, `fn_cancel_sale`,
+  `fn_transfer_approve`, `fn_transfer_ship`, `fn_transfer_receive`,
+  `fn_transfer_cancel`, `fn_create_transfer` — all `prosecdef = true`, owner
+  `postgres`, `proacl = {postgres=X, authenticated=X}` (no `PUBLIC`).
+- **Part C — tests.** `sales.test.ts` (23 cases), `transfers.test.ts` (21),
+  `sync.test.ts` (+6 Phase-5 cases), `login-ratelimit.test.ts` (4).
+- **Part A — branch cleanup.** `origin/phase4-clean` deleted (identical to its
+  archive copy); everything else classified and kept. `handoff/BRANCH-CLEANUP.md`.
+- Services, routes and sync all call **one** implementation per write path (D5):
+  `createSale` → `fn_post_sale`, `createTransfer` → `fn_create_transfer`.
+- Migration `0015` — 3 settings + `next_invoice_seq` as SECURITY DEFINER.
+
+## Fixed while unblocking (all with a test that proves it)
+
+| Symptom (before)                                                      | Cause                                                                                 | Now                                                                 |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Every API sale failed `42501` on the ledger                           | ledger has no INSERT policy; triggers were SECURITY INVOKER                           | D-54: one SECURITY DEFINER orchestrator per write path              |
+| 6 sync tests `DUPLICATE (sales_invoice_number_uq)`                    | rejected sales still consumed an invoice number (D-55) + re-used device labels (D-58) | number allocated after validation; unique label per test run        |
+| `fn_post_sale` / `fn_create_transfer` 500 on a **device** token       | `cashier_id` / `requested_by` are FKs to `users`; a device is not a user              | D-57: stored NULL after proving the claim is a user **or** a device |
+| `refuses a warehouse from another branch` asserted 201                | the fixture was the second warehouse of the **same** branch                           | a real cross-branch warehouse; asserts `400 INVALID_REFERENCE`      |
+| `pull delivers the new sale` read from cursor 0 of a long-lived table | page of 500 never reached the new row                                                 | baseline `max(seq)` first, then pull                                |
 
 ## Safety net
 
 - `main` = `7144600` (`v0.3.0`); broken history at `archive/main-broken-2026-11-30`.
-- Dead session preserved at `phase4-wip-safety-20261130-085534`.
-- DB backup: `dist/db-before-reset-20261129033714..sql`.
+- Dead session preserved at `phase4-wip-safety-20261130-085534` (+ tag).
+- DB backups under `dist/db-before-reset-*.sql`; **no `db:reset` was run** — the
+  journal and the tables agree (23 migrations, all present).
+- `release/v0.4.0` (`701c187`) still exists: it is deleted only after the PR merge.
 
 ## Open questions
 
-**Q2 is blocking.** Q3 (branch protection) and Q4 (squash-merge-only) are not —
-see `handoff/QUESTIONS.md`.
+Q2 is **resolved** (Option C). Q3 (branch protection) and Q4 (squash-only) remain
+non-blocking. **Q6 is the only open action**: the release PR needs a human to
+squash-merge it. See `handoff/QUESTIONS.md`.

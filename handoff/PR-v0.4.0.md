@@ -1,10 +1,10 @@
 # release: v0.4.0 — Phase 4 (API worker)
 
 **Base:** `main` (`7144600`, tag `v0.3.0`)
-**Head:** `release/v0.4.0` (`7d10970`)
+**Head:** `release/v0.4.0` (`701c187`)
 
 **Open the PR here:**
-https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.4.0
+`https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.4.0`
 
 > `gh` is not installed on the build machine, so this file is the PR body. Paste
 > it into the GitHub PR form.

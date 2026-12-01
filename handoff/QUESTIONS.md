@@ -1,86 +1,99 @@
-<!-- updated: 2026-11-30T23:30:00+02:00 -->
+<!-- updated: 2026-12-01T04:40:00+02:00 -->
 
 # QUESTIONS — open questions for the reviewer
 
-## Q2 (BLOCKING) — the inventory ledger is unwritable by `authenticated`
+> **Status after prompt #6.** Q2 is **RESOLVED** (Option C, implemented in `0016`).
+> Q4 is confirmed as squash-merge-only (ADR-002). Q5 is answered below. **Q6 is the
+> only item that needs you**, and it is a GitHub click, not code: the release PR is
+> open and `gh` is not installed here, so the merge cannot be performed from this
+> machine.
 
-**What I found.** Phase 3 made `inventory_movements` append-only **and** unwritable
-by the application role:
+---
 
-```
-pg_policy on inventory_movements:  only inventory_movements_select
-```
+## Q6 (BLOCKING — human action) — merge the `v0.4.0` release PR
 
-There is no INSERT policy. Every function that writes a movement is a
-`SECURITY INVOKER` trigger (`fn_sale_post_ledger`,
-`fn_sale_lines_post_on_insert`, `fn_transfer_post_ledger`). So under
-`SET LOCAL ROLE authenticated` — i.e. the only mode the Worker is allowed to use
-(D-49) — any sale line insert fails:
+**URL:**
 
 ```
-42501  new row violates row-level security policy for table "inventory_movements"
+https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.4.0
 ```
 
-Meanwhile `sales_write` and `sale_lines_write` let an owner insert the header and
-the lines. The result is that **a sale cannot be posted through the API at all**:
-the header succeeds, the first line triggers the ledger write, and the transaction
-rolls back.
+**Exact steps:**
 
-The Phase-3 seed never hit this because it runs as the owner.
+1. Open the URL above and create the PR. Title:
+   `release: v0.4.0 — Phase 4 (API worker)`. Body: `handoff/PR-v0.4.0.md`.
+2. Wait for CI to go green — the three workflows `gates`, `smoke`, `security`.
+3. Choose **Squash and merge** (do not "Create a merge commit" — see Q4).
+4. Reply **"PR merged"** in the next session.
 
-## Why this is a decision and not a bug fix
+**What happens after you reply.** The next session runs, in this order:
 
-The obvious fixes each change a security property, so I am not choosing one alone:
+```powershell
+git fetch origin
+git checkout main
+git pull origin main
+# must NOT be 7144600 anymore:
+git rev-parse main
+git tag -a v0.4.0 -m "Phase 4: API worker (256 tests, 91.6% lines)"
+git push origin v0.4.0
+git checkout develop
+git pull origin develop
+git merge origin/main --no-ff -m "chore(release): sync develop with v0.4.0"
+git push origin develop
+git branch -D release/v0.4.0
+git push origin --delete refs/heads/release/v0.4.0
+```
 
-**Option A — give `authenticated` an INSERT policy on `inventory_movements`.**
-A policy like `company_id = current_company_id() AND warehouse in scope` would let
-the API write its own ledger rows under RLS.
-_Cost:_ the ledger is the audit trail for stock. Letting the application insert
-rows means a bug (or an injection) can fabricate stock history. Mitigable — the
-table stays append-only (no UPDATE/DELETE policy) and the values are still derived
-by triggers — but it is a real reduction in defence-in-depth.
+**Nothing in Part A–C or E depends on this.** The tag was deliberately **not**
+created — `v0.4.0` must point at a commit that exists on `main`, and `main` is
+still `7144600` (`v0.3.0`).
 
-**Option B — make the ledger-writing triggers `SECURITY DEFINER`.**
-`fn_sale_post_ledger`, `fn_sale_lines_post_on_insert` and
-`fn_transfer_post_ledger` would write as the table owner and bypass RLS.
-_Cost:_ every caller who can insert a sale line can thereby write a movement,
-which is precisely what the current design forbids. It also means a SECURITY
-DEFINER function must be audited as carefully as the table itself (search_path
-pinned, inputs validated).
+---
 
-**Option C — post the sale through a single `SECURITY DEFINER` function**
-(`fn_post_sale(...)`), as the original Phase-5 brief asked for.
-The Worker calls one function; the function validates scope, inserts header, lines
-and ledger as the owner; everything else stays locked down.
-_Cost:_ a large piece of business logic in PL/pgSQL. But it is the option that
-keeps the invariant "the application role cannot write the ledger" **and** gives
-one atomic, auditable entry point.
+## Q2 (RESOLVED — Option C) — the inventory ledger is unwritable by `authenticated`
 
-## Recommendation
+**Question asked.** `inventory_movements` is append-only with no INSERT policy, and
+every ledger-writing trigger is `SECURITY INVOKER`. Under `SET LOCAL ROLE
+authenticated` (D-49) a sale posts its header, the first line fires the ledger
+write, and the transaction dies with `42501`. Options A (INSERT policy), B
+(SECURITY DEFINER triggers) and C (one orchestrator function) each changed a
+security property, so the choice was escalated.
 
-**Option C**, and only the entry point — not all the logic. The arithmetic already
-lives in triggers; `fn_post_sale` would be a thin orchestrator: check the caller's
-branch scope, insert the header, insert the lines, let the existing triggers do the
-rest. `fn_cancel_sale` and the transfer transitions would follow the same shape.
+**Answer taken: Option C.** Implemented as migration `0016_security_definer_orchestrators.sql`
+— seven `SECURITY DEFINER` functions (`fn_post_sale`, `fn_cancel_sale`,
+`fn_create_transfer`, `fn_transfer_approve`, `fn_transfer_ship`,
+`fn_transfer_receive`, `fn_transfer_cancel`) plus four scope helpers. Identity
+comes from `auth.jwt()` only, `EXECUTE` is revoked from `PUBLIC` and granted to
+`authenticated`, and the ledger is still written by the Phase-3 triggers running
+as the same owner. Recorded as **D-54**; the role choice is recorded in the same
+entry.
 
-That matches the original brief ("the route calls a single SQL function
-`fn_post_sale(...)` … do NOT reimplement the arithmetic in TS") and it is the only
-option that does not weaken the ledger.
+**Proof it is fixed.**
 
-**What I need from you:** confirm Option C (and that a second migration beyond
-"settings only" is acceptable — 0016 would add the three functions), or choose A
-or B and I will implement that instead.
+| Claim                                 | Proof                                                                                           |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| a sale posts through the API          | `tests/sales.test.ts > posts a sale and derives the totals in the database`                     |
+| a transfer posts through the API      | `tests/phase5-smoke.test.ts > POST /v1/transfers creates a DRAFT transfer`                      |
+| the ledger stays unwritable           | `api_rls.sql` ASSERT 11 — direct `INSERT INTO inventory_movements` as `authenticated` → `42501` |
+| scope is enforced inside the function | `api_rls.sql` ASSERT 9 — cross-branch and cross-company both raise `SCOPE_VIOLATION`            |
+| grants are locked down                | `api_rls.sql` ASSERT 13 / 14 — no `PUBLIC`, `authenticated` present, on all six                 |
+| cancel restores exactly once          | `api_rls.sql` ASSERT 10 — stock returns by the sold qty, a second cancel is `ALREADY_CANCELLED` |
+| the device path posts too             | `tests/sync.test.ts > sync push — sales and transfers (Phase 5)` (6 cases)                      |
 
-## Current state of the work
+**Second blocker found while unblocking Q2 (now fixed and recorded):** both
+orchestrators wrote the raw `user_id` claim into a column that is a foreign key to
+`users`. A **device** token's `user_id` is a `devices.id`, so every sync sale/transfer
+failed with a foreign-key error — as a 500. Fixed in D-57: the claim is resolved to a
+user **or** a device inside the tenant, and the person-shaped column is left NULL for
+a device. Proof: `tests/sync.test.ts > applies a pushed sale` and
+`> applies a pushed transfer`.
 
-`services/api/src/services/sales.ts` and `transfers.ts` are written and
-typecheck-clean, the routes are mounted, and the sync path calls the same services.
-They block only at the ledger write. Switching to Option C changes the last step of
-`createSale`/`createTransfer` from "insert rows" to "call one function" — a small,
-contained edit, which is why I stopped here rather than restructuring.
+**Third defect (D-55):** the first `fn_post_sale` allocated the invoice number
+_before_ validating the sale, and the sequence is not rollback-safe, so each rejected
+sale burned a number and the retry collided on `sales_invoice_number_uq`. Proof that
+the reorder works: the same six sync cases, red before the change, green after.
 
-The **transfers** path has the same blocker: `fn_transfer_post_ledger` is INVOKER,
-so receiving stock would fail identically.
+---
 
 ## Q1 (resolved) — auth hashing
 
@@ -94,9 +107,32 @@ verify and rehash on login. Recorded as D-47.
 apply them. Until then a direct push to `main` bypasses the PR gate that ADR-002
 depends on.
 
-## Q4 (non-blocking) — `develop` cannot merge into `main` cleanly
+## Q4 (ANSWERED) — squash-merge-only
 
-The `release/v0.4.0` PR is open. Merging it will bring the two dead-session commits
-(`7ba3d61`, `9a59138`) along unless squash-merged — which is exactly what ADR-002
-mandates. Please confirm squash-merge-only is enabled on the repository before the
-release PR is merged, or the broken commit lands on `main`.
+`develop` contains two commits from an aborted session (`7ba3d61`, `9a59138`)
+preserved deliberately for forensic reference. A squash-merge keeps `main` at one
+commit per release and guarantees they never reach it, so **the release PR must be
+squash-merged**, never merge-committed. This is ADR-002 and it is a standing rule,
+not an open question.
+
+## Q5 (ANSWERED) — branch cleanup, bucket 2 unverifiable without `gh`
+
+`gh` is not installed, so a branch that was **squash**-merged looks _unmerged_ to
+git and cannot be detected locally. The cleanup therefore failed closed: only
+branches provably redundant were removed, and every ambiguous branch was kept and
+listed in `handoff/BRANCH-CLEANUP.md`.
+
+**Unique-work branches that remain and were deliberately not deleted:**
+
+| Branch                                                | Why it stays                                                            |
+| ----------------------------------------------------- | ----------------------------------------------------------------------- |
+| `main-broken-archive` (+ remote)                      | the only record of the two commits that broke `main`; forensic evidence |
+| `phase4-wip-safety-20261130-085534` (+ tag, + remote) | the dead session's state; the FORENSIC report cites it commit by commit |
+| `archive/phase4-clean-wip-2026-11-30`                 | permanent archive of the Phase-4 rebuild                                |
+| `release/v0.4.0`                                      | active until Q6 is merged                                               |
+
+One branch was deleted: `origin/phase4-clean`, byte-identical to
+`archive/phase4-clean-wip-2026-11-30` (`e264254`), so no history was lost.
+
+**After Q6 merges**, `release/v0.4.0` becomes deletable (the D.4 command block
+above).

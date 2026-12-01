@@ -1,10 +1,28 @@
-<!-- updated: 2026-11-30T18:50:00+02:00 -->
+<!-- updated: 2026-12-01T04:45:00+02:00 -->
 
 # GIT-LOG — `origin/main..develop` (newest first)
 
-`main` = `7144600` (= tag `v0.3.0`, the Phase-3 release).
+`main` = `7144600` (= tag `v0.3.0`, the Phase-3 release — **untouched**).
+`develop` = `57f7041`. 32 commits. **No back-merge has happened** (Part D is
+human-blocked): when the `v0.4.0` PR is squash-merged, this list stays as it is and
+`git merge-base main develop` becomes the new `main` HEAD after the back-merge.
 
-```
+```text
+57f7041 phase5(docs): finalize handoff — release record, Q6 merge steps, verified gates
+8b3c1b2 phase5(docs): record D-54..D-59 for the orchestrator path and the test findings
+625bee7 phase5(tests): per-IP login limit cases (4) — 313 API tests
+7c686ce phase5(tests): drop the unused fixture variable (lint 10/10)
+4c3e6f6 phase5(security): SECURITY DEFINER orchestrators (0016) + 14 api_rls assertions + 44 sales/transfers tests
+c143493 chore(git): prune merged/abandoned branches (fail-closed)
+1821513 phase5(docs): refresh STATE with the Q2 blocker and verified gate results
+f219e41 phase5(docs): document the inventory-ledger blocker (Q2) with verified evidence
+6d867c6 phase5(security): per-IP login limit with KV-aware reset; sync rejects malformed sales
+6a874dc phase5(sales): service layer, routes, sync wiring, 0015 settings (D-56/D-57)
+eaca1a4 chore(docs): ADR-002 release process (squash-merge rhythm)
+a2e2dad chore(ci): GitHub Actions gates + smoke + security
+701c187 phase4(release): open v0.4.0 PR
+7d10970 release: v0.4.0 — Phase 4 (API worker)
+3cc6dd8 phase4(docs): add API.md, PROGRESS phase-4 section, handoff refresh, zip excludes
 a07dbea phase4(tests): add api_rls.sql (8 blocks) and 4 RLS-through-API HTTP tests
 bd3fc59 phase4(security): reduce withSystem to 3 audited pre-tenant sites (D-49)
 7487380 phase4(tests): 252 API tests, 91.58% lines / 80.26% branches; fix catalog route namespace
@@ -27,17 +45,25 @@ ac6fedf phase3: final RESUME_POINT refresh
 
 ## Notes
 
-- The history above includes the two commits of the dead session
-  (`7ba3d61`, `9a59138`) because §0.4 merged the safety branch into `develop` for
-  forensic reference. They are **superseded**: `sync.ts` was rewritten, the frozen
-  SQL restored, and the unreviewed migrations `0014`–`0021` dropped.
-- Everything after `merge(safety)` is this session, one deliverable per commit.
+- The two commits of the dead session (`7ba3d61`, `9a59138`) are in `develop` for
+  forensic reference (§0.4 of the Phase-4 brief). They are **superseded**:
+  `sync.ts` was rewritten, the frozen SQL restored, and the unreviewed migrations
+  `0014`–`0021` dropped. ADR-002's squash-merge is what keeps them off `main`.
+- `8b3c1b2` / `57f7041` / `625bee7` / `7c686ce` / `4c3e6f6` are this session (prompt #6): the
+  SECURITY DEFINER orchestrators, the six new RLS assertion blocks, the
+  sales/transfers/sync tests, the per-IP login-limit suite, and the decision log.
+- **`release/v0.4.0` = `701c187`** — unmerged. `v0.4.0` is **not** tagged: a tag is
+  created only after the PR is confirmed merged (QUESTIONS Q6).
 
 ## Reference — preserved, not released
 
-```
+```text
 phase4-wip-safety-20261130-085534   (branch + tag)  dead-session state
 archive/main-broken-2026-11-30      (tag)           the broken main
 main-broken-archive                 (branch)        same, as a branch
 archive/phase4-clean-wip-2026-11-30 (branch)        first rebuild attempt
 ```
+
+`origin/phase4-clean` was deleted on 2026-12-01 — it pointed at the _same commit_
+(`e264254`) as `archive/phase4-clean-wip-2026-11-30`, so no history was lost. See
+`handoff/BRANCH-CLEANUP.md`.

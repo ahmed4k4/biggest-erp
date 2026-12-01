@@ -4,6 +4,11 @@ Every non-obvious choice, the alternatives that were rejected, and why.
 Newest at the bottom. If a decision is reversed, it is struck through and the
 replacement is logged — the history matters more than a tidy file.
 
+**Numbering rule:** decisions are globally unique. D-54/D-55 in the Phase-4 section
+are git-flow and migration-0014 (cited in ADR-001/002). Phase-5 decisions start at
+D-60; the double allocation of D-54/D-55 that happened while Phase 5 was being
+written was corrected on 2026-12-01 without renumbering the Phase-4 pair.
+
 ---
 
 ## D-01 · Next.js `output: 'export'` for both web apps
@@ -905,7 +910,7 @@ impersonates a connection and asserts policy behaviour.
 manifests with a PowerShell `ConvertTo-Json` round-trip. The result carried a
 BOM, `\u0027`-escaped quotes, `\u003e` for `>`, and 4-space re-indentation. Since
 `JSON.parse` rejects a leading U+FEFF, `pnpm build`, `pnpm test:core` and
-`pnpm test:api` all failed with `SyntaxError: Unexpected token '﻿'` before
+`pnpm test:api` all failed with `SyntaxError: Unexpected token ''` before
 executing one line of application code. The damage is invisible in an editor and
 survived a full session.
 
@@ -1070,7 +1075,7 @@ share a cached response — one tenant's data returned to another.
 
 ## Phase 5 Part 1 (prompt #6) — decisions taken while unblocking Q2
 
-## D-54 · Q2 is resolved with **Option C**: one SECURITY DEFINER orchestrator per write path
+## D-60 · Q2 is resolved with **Option C**: one SECURITY DEFINER orchestrator per write path
 
 **Context.** `inventory_movements` is append-only and has **no INSERT policy**, and
 every ledger trigger (`fn_sale_post_ledger`, `fn_sale_lines_post_on_insert`,
@@ -1109,7 +1114,7 @@ business rules.
 **Verified.** `supabase/tests/api_rls.sql` blocks 9–14 and `tests/sales.test.ts` +
 `tests/transfers.test.ts`.
 
-## D-55 · A rejected sale must not consume an invoice number
+## D-61 · A rejected sale must not consume an invoice number
 
 **Decision.** `fn_post_sale` validates *everything it can* before allocating the
 number: lines present, device known, scope checked. `next_invoice_seq` is
@@ -1125,7 +1130,7 @@ product bug and was an ordering bug in the function.
 **Verified.** `tests/sync.test.ts > sync push — sales and transfers (Phase 5)` (6
 cases) fails before the reorder and passes after it.
 
-## D-56 · Per-IP login limit is additive to the per-phone lockout
+## D-62 · Per-IP login limit is additive to the per-phone lockout
 
 **Decision.** `POST /v1/auth/login` checks **five attempts per IP per 15 minutes**
 *before* the per-phone rule (D-50), then still applies the per-phone lockout. The

@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeAll } from "vitest";
 import { call, loadFixtures, resetAll, tokenFor } from "./harness";
-import { resetLoginLimits, resetLoginLimitsKv } from "../src/auth/brute-force";
+import { resetLoginLimitsKv } from "../src/auth/brute-force";
 import { verifyAccessToken } from "../src/auth/tokens";
 import { TEST_ENV, testKV } from "./setup";
 

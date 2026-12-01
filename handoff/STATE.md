@@ -1,44 +1,56 @@
-<!-- updated: 2026-11-30T20:05:00+02:00 -->
+<!-- updated: 2026-11-30T23:45:00+02:00 -->
 
 # STATE
 
-> **release/v0.4.0 PR open — awaiting CI green then squash-merge. Do not delete
-> the release branch until the `v0.4.0` tag is pushed.**
-> PR: https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.4.0
-> Body to paste: `handoff/PR-v0.4.0.md`
+> **Release PR open.** `release/v0.4.0` (`701c187`) → `main`. Awaiting CI green,
+> then **squash-merge** (ADR-002) and tag `v0.4.0`. Do not delete the release
+> branch until the tag is pushed.
+> PR body to paste: `handoff/PR-v0.4.0.md`
+> https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.4.0
 
-| Field                   | Value                                                                                 |
-| ----------------------- | ------------------------------------------------------------------------------------- |
-| **phase**               | 5 Part 1 — sales + transfers (in progress after the v0.4.0 release)                    |
-| **branch**              | `release/v0.4.0` → `main`; then work returns to `develop`                             |
-| **last completed item** | A — v0.4.0 release branch cut, versions bumped, CHANGELOG written, PR body ready       |
-| **next item**           | Part B (CI), Part C (ADR-002), Part D (sales + transfers)                              |
-| **blocked_by**          | v0.4.0 merge needs a human with repo access (`gh` is not installed here)               |
-| **safe_to_resume_at**   | `.github/workflows/ci.yml` (Part B)                                                   |
-| **tag**                 | `phase4-done`                                                                         |
+| Field                   | Value                                                                                                                                                                                                |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **phase**               | 5 Part 1 — sales + transfers: **BLOCKED at Q2**                                                                                                                                                      |
+| **branch**              | `develop` (`f219e41`) holds all Phase-5 work; `release/v0.4.0` is release-only                                                                                                                       |
+| **last completed item** | D1–D7 written (services, routes, sync wiring, 0015, per-IP login limit)                                                                                                                              |
+| **next item**           | Resolve **Q2** — the inventory ledger is unwritable by `authenticated`                                                                                                                               |
+| **blocked_by**          | **Q2**: `inventory_movements` has no INSERT policy and every ledger trigger is SECURITY INVOKER, so no sale or transfer can post through the API. Decision needed: Option A, B or C (recommended C). |
+| **safe_to_resume_at**   | `services/api/src/services/sales.ts` → replace the row inserts with one `fn_post_sale` call (Option C)                                                                                               |
+| **tag**                 | `phase4-done`                                                                                                                                                                                        |
 
-## verified_commands (right now — all green)
+## verified_commands (right now)
 
-| Command          | Result                                                   |
-| ---------------- | -------------------------------------------------------- |
-| `pnpm typecheck` | 10/10, 0 errors ✅                                       |
-| `pnpm lint`      | 10/10, 0 warnings ✅                                     |
-| `pnpm build`     | 2/2 ✅                                                   |
-| `pnpm test:core` | 150 passed ✅                                            |
-| `pnpm test:db`   | 97/97 (89 + 8 `api_rls`) ✅                              |
-| `pnpm test:api`  | 256 passed, 17 files, 91.64% lines / 80.29% branches ✅  |
-| `pnpm api:dev`   | boots clean; `GET /health` → 200 ✅                      |
-| BOM hook         | installed and verified by an actually-rejected commit ✅ |
+| Command                               | Result                                           |
+| ------------------------------------- | ------------------------------------------------ |
+| `pnpm typecheck`                      | 10/10, 0 errors ✅                               |
+| `pnpm lint`                           | 10/10, 0 warnings ✅                             |
+| `pnpm test:api` (Phase-4 suites only) | 256 passed, 17 files ✅ **no regression**        |
+| `node scripts/validate-workflow.mjs`  | CI workflow structurally valid ✅                |
+| `pnpm test:db`                        | 97/97 ✅ (unchanged; `api_rls` not yet extended) |
+| `pnpm build`                          | 2/2 ✅                                           |
+
+**Not yet green:** `test:api` including the Phase-5 suites — blocked at Q2, so
+`sales.test.ts` / `transfers.test.ts` are not written yet. Writing 38 tests against
+a path that cannot post would only have produced 38 failures.
+
+## What is done and proven
+
+- `services/api/src/services/sales.ts`, `transfers.ts` — written, typecheck-clean,
+  scope checks, idempotency, state machine delegation.
+- `services/api/src/routes/sales.ts` — 9 endpoints mounted at `/v1/sales` and
+  `/v1/transfers`.
+- Sync now applies `sales` and `transfers` through the **same** services (D5).
+- Migration `0015` — 3 settings + `next_invoice_seq` as SECURITY DEFINER (proven
+  necessary: the function was unusable under RLS).
+- Per-IP login limit (D7/D-56) with a KV-aware test reset.
 
 ## Safety net
 
-- `main` rebuilt from `phase3-done`; broken history preserved at
-  `archive/main-broken-2026-11-30` (tag) and `main-broken-archive` (branch).
-- Dead-session work preserved at `phase4-wip-safety-20261130-085534` (branch + tag).
-- Old integration branch preserved at `archive/phase4-clean-wip-2026-11-30`.
+- `main` = `7144600` (`v0.3.0`); broken history at `archive/main-broken-2026-11-30`.
+- Dead session preserved at `phase4-wip-safety-20261130-085534`.
 - DB backup: `dist/db-before-reset-20261129033714..sql`.
-- DB engine: docker `biggest-db`, db `biggest`, port 54329.
 
 ## Open questions
 
-None. `handoff/QUESTIONS.md` records the resolved Q1 (auth hashing, → D-47).
+**Q2 is blocking.** Q3 (branch protection) and Q4 (squash-merge-only) are not —
+see `handoff/QUESTIONS.md`.

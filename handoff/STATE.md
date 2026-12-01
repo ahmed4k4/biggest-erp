@@ -11,7 +11,7 @@
 | Field                   | Value                                                                                                                                             |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **phase**               | 5 Part 1 — sales + transfers: **COMPLETE** (Part D of prompt #6 is human-blocked)                                                                 |
-| **branch**              | `develop` (`57f7041`); `main` = `7144600` (tag `v0.3.0`), untouched                                                                               |
+| **branch**              | `develop` (= `origin/develop`, clean, the tip of `develop` (SHA-1 of the last handoff commit)); `main` = `7144600` (tag `v0.3.0`), untouched                                                                               |
 | **last completed item** | E — handoff refresh (this file, GIT-LOG, TESTS, DECISIONS, HANDOFF-TO-REVIEWER, BRANCH-CLEANUP, QUESTIONS)                                        |
 | **next item**           | Prompt #7 — Phase 5 Part 2 (cashbox close, attendance corrections, online order lifecycle)                                                        |
 | **blocked_by**          | **Nothing on the code path.** Part D only: the `v0.4.0` PR must be squash-merged by a human, then `v0.4.0` tagged and `develop` back-merged (Q6). |
@@ -69,3 +69,35 @@
 Q2 is **resolved** (Option C). Q3 (branch protection) and Q4 (squash-only) remain
 non-blocking. **Q6 is the only open action**: the release PR needs a human to
 squash-merge it. See `handoff/QUESTIONS.md`.
+
+---
+
+## RESUME_POINT
+
+```
+RESUME_POINT 2026-12-01 · biggest-erp
+
+branch          develop = origin/develop, working tree clean            
+main            7144600             (= tag v0.3.0, untouched)
+release/v0.4.0  701c187             (open PR — squash-merge is a HUMAN action, Q6)
+tag v0.4.0      NOT created         (correct: main has not moved)
+phase           5 Part 1 COMPLETE    (sales + transfers through 0016 orchestrators)
+next            prompt #7 — Phase 5 Part 2 (cashbox close, attendance corrections,
+                online order lifecycle). Start at services/api/src/services/,
+                migration 0022, one SECURITY DEFINER orchestrator per write path
+                + one api_rls block each, routes and sync sharing one service.
+
+gates            typecheck 10/10 · lint 10/10 · build 2/2 · test:core 150
+                 test:db 103/103 · test:api 313 (21 files) · coverage
+                 90.83% lines / 80.3% branches · /health 200
+
+BLOCKED_ON_HUMAN
+  Q6: open https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.4.0
+      → CI green → Squash and merge → reply "PR merged".
+      Then: tag v0.4.0 → back-merge main into develop → delete release/v0.4.0.
+
+DO_NOT_TOUCH
+  archive/*, phase4-wip-safety-20261130-085534, main-broken-archive,
+  docs/SPEC.md, brand/logo.webp, packages/core/src/code-template/**,
+  migrations 0000–0011 and the seed (byte-identical to phase3-done).
+```

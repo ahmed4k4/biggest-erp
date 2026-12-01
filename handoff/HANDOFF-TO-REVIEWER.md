@@ -93,7 +93,7 @@ Per-suite counts and what each suite proves: `handoff/TESTS.md`.
 | E. `SECURITY DEFINER` functions              | **7 + 4 helpers**, all owner `postgres`, all `SET search_path = public, auth`, `proacl` = `{postgres=X, authenticated=X}` (no `PUBLIC`)                                                                               |
 | F. Ledger writability                        | `api_rls.sql` ASSERT 11: a direct `INSERT INTO inventory_movements` as `authenticated` still raises `42501`                                                                                                           |
 
-## 6. Git log (`origin/main..develop`, 32 commits)
+## 6. Git log (`origin/main..develop`, 33 commits)
 
 ```
 57f7041 phase5(docs): record D-54..D-59 for the orchestrator path and the test findings

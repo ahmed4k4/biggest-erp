@@ -3,14 +3,15 @@
 # GIT-LOG — `origin/main..develop` (newest first)
 
 `main` = `7144600` (= tag `v0.3.0`, the Phase-3 release — **untouched**).
-`develop` = `57f7041`. 32 commits. **No back-merge has happened** (Part D is
+`develop` = the commit this list starts with (**34** commits). **No back-merge has happened** (Part D is
 human-blocked): when the `v0.4.0` PR is squash-merged, this list stays as it is and
 `git merge-base main develop` becomes the new `main` HEAD after the back-merge.
 
 ```text
-57f7041 phase5(docs): finalize handoff — release record, Q6 merge steps, verified gates
-8b3c1b2 phase5(docs): record D-54..D-59 for the orchestrator path and the test findings
-625bee7 phase5(tests): per-IP login limit cases (4) — 313 API tests
+(HEAD)   phase5(docs): add the RESUME_POINT block and reconcile the log hashes
+ee59985  phase5(docs): finalize handoff — release record, Q6 merge steps, verified gates
+57f7041  phase5(docs): record D-54..D-59 for the orchestrator path and the test findings
+625bee7  phase5(tests): per-IP login limit cases (4) — 313 API tests
 7c686ce phase5(tests): drop the unused fixture variable (lint 10/10)
 4c3e6f6 phase5(security): SECURITY DEFINER orchestrators (0016) + 14 api_rls assertions + 44 sales/transfers tests
 c143493 chore(git): prune merged/abandoned branches (fail-closed)
@@ -49,7 +50,7 @@ ac6fedf phase3: final RESUME_POINT refresh
   forensic reference (§0.4 of the Phase-4 brief). They are **superseded**:
   `sync.ts` was rewritten, the frozen SQL restored, and the unreviewed migrations
   `0014`–`0021` dropped. ADR-002's squash-merge is what keeps them off `main`.
-- `8b3c1b2` / `57f7041` / `625bee7` / `7c686ce` / `4c3e6f6` are this session (prompt #6): the
+- The eight newest entries (from `4c3e6f6` up) are this session (prompt #6): the
   SECURITY DEFINER orchestrators, the six new RLS assertion blocks, the
   sales/transfers/sync tests, the per-IP login-limit suite, and the decision log.
 - **`release/v0.4.0` = `701c187`** — unmerged. `v0.4.0` is **not** tagged: a tag is

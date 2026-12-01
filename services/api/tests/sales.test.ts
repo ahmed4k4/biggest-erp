@@ -20,7 +20,6 @@ import { getSql } from "../src/db/client";
 
 let fixtures: Awaited<ReturnType<typeof loadFixtures>>;
 let warehouseId: string;
-let otherWarehouseId: string;
 let variantId: string;
 let deviceId: string;
 
@@ -55,11 +54,6 @@ beforeAll(async () => {
     SELECT id FROM warehouses WHERE branch_id = ${fixtures.branches[0]!}::uuid LIMIT 1
   `;
   warehouseId = w[0]?.id ?? "";
-
-  const w2 = await sql<{ id: string }[]>`
-    SELECT id FROM warehouses WHERE branch_id = ${fixtures.branches[0]!}::uuid OFFSET 1 LIMIT 1
-  `;
-  otherWarehouseId = w2[0]?.id ?? warehouseId;
 
   const v = await sql<{ id: string }[]>`
     SELECT id FROM variants WHERE company_id = ${fixtures.companyId}::uuid AND deleted_at IS NULL

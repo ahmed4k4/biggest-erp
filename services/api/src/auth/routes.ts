@@ -15,8 +15,13 @@ import { requireAuth } from "./middleware";
 import { findUserById, findUserByPhone, updatePinHash, verifyPin } from "./users";
 import { hashPin } from "./pin";
 import { logger } from "../lib/logger";
-import { checkLoginLimit, clearLoginFailures, recordLoginFailure } from "./brute-force";
-import { checkLoginIpLimit } from "../middleware/rate-limit";
+import {
+  checkLoginIpLimit,
+  checkLoginLimit,
+  clearLoginFailures,
+  recordLoginFailure,
+  recordLoginIpAttempt,
+} from "./brute-force";
 import { LoginBody, LogoutBody, RefreshBody, TwoFactorVerifyBody } from "../schemas";
 import { permissionsOf, SETTING_READ_LEVELS, type Role } from "../rbac/matrix";
 import type { Claims } from "../db/client";
@@ -79,10 +84,11 @@ authRoutes.post("/login", zValidator("json", LoginBody, validationHook), async (
   const ipLimit = await checkLoginIpLimit(kv, ip);
   if (ipLimit.limited) {
     throw Errors.tooMany(
-      `Too many login attempts from this address. Try again in ${ipLimit.retryAfter}s.`,
-      ipLimit.retryAfter,
+      `Too many login attempts from this address. Try again in ${ipLimit.retryAfterSeconds}s.`,
+      ipLimit.retryAfterSeconds,
     );
   }
+  await recordLoginIpAttempt(kv, ip);
 
   const limit = await checkLoginLimit(kv, phone);
   if (limit.limited) {

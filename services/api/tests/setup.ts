@@ -50,6 +50,16 @@ export class MemoryKV {
     this.store.delete(key);
   }
 
+  /**
+   * Stub-only: the live keys.
+   *
+   * Not part of the Workers KV API — it exists so a test can reset a bucket without
+   * knowing every key it might have written (`login:fail:<phone>`, `login_ip:<ip>`, …).
+   */
+  keys(): string[] {
+    return [...this.store.keys()];
+  }
+
   clear(): void {
     this.store.clear();
   }

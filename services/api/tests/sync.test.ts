@@ -122,7 +122,11 @@ describe("POST /v1/sync/push", () => {
     expect(body.results[0]!.status).toBe("APPLIED");
   });
 
-  it("answers NOT_YET_APPLICABLE for a sales entry (Phase 5)", async () => {
+  it("rejects a malformed sale entry with a named code, without failing the batch", async () => {
+    // Phase 5 made `sales` applicable, so the answer is no longer
+    // NOT_YET_APPLICABLE. An entry that does not satisfy the sale schema is
+    // reported REJECTED in place; the batch itself still succeeds, so the device
+    // can fix and re-send just this entry.
     const res = await call("POST", "/v1/sync/push", {
       token: device.token,
       body: {
@@ -137,9 +141,10 @@ describe("POST /v1/sync/push", () => {
         ],
       },
     });
+    expect(res.status).toBe(200);
     const body = (await res.json()) as { results: { status: string; code?: string }[] };
-    expect(body.results[0]!.status).toBe("NOT_YET_APPLICABLE");
-    expect(body.results[0]!.code).toBe("PHASE_5");
+    expect(body.results[0]!.status).toBe("REJECTED");
+    expect(body.results[0]!.code).toBeTruthy();
   });
 
   it("returns ALREADY_APPLIED when the same client_id is pushed twice", async () => {

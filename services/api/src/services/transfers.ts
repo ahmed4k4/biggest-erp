@@ -169,8 +169,11 @@ export async function assertWarehousesInScope(
     throw Errors.unprocessable("Unknown warehouse.", "INVALID_REFERENCE");
   }
   const branchIds = claims.app_metadata.branch_ids;
+  const companyWide =
+    claims.app_metadata.is_owner === true ||
+    claims.app_metadata.roles.some((r) => r === "SYS_ADMIN" || r === "SYS_SUPER_ADMIN");
   for (const row of rows) {
-    if (!branchIds.includes(row.branch_id)) {
+    if (!companyWide && !branchIds.includes(row.branch_id)) {
       throw Errors.forbidden(
         `Warehouse ${row.id} belongs to a branch outside your scope.`,
         "SCOPE_VIOLATION",

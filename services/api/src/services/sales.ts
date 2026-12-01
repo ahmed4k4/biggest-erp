@@ -117,7 +117,17 @@ export function assertInScope(claims: Claims, input: CreateSaleInput): void {
   } = claims.app_metadata;
 
   if (!companyId) throw Errors.forbidden("No company in scope.", "SCOPE_VIOLATION");
-  if (!branchIds.includes(input.branch_id)) {
+
+  // A company-wide principal (the owner, or an admin) has an empty `branch_ids` by
+  // design — RLS expresses that as `is_owner() OR is_sys_admin()` rather than an
+  // enumerated list. An empty list therefore means "every branch in this company",
+  // not "no branches"; treating it as the latter would leave the owner unable to
+  // sell at all.
+  const companyWide =
+    claims.app_metadata.is_owner === true ||
+    claims.app_metadata.roles.some((r) => r === "SYS_ADMIN" || r === "SYS_SUPER_ADMIN");
+
+  if (!companyWide && !branchIds.includes(input.branch_id)) {
     throw Errors.forbidden(`Branch ${input.branch_id} is outside your scope.`, "SCOPE_VIOLATION");
   }
   if (deviceBranch && deviceBranch !== input.branch_id) {

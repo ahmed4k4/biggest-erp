@@ -348,3 +348,188 @@ describe("E2E: 10 customers + 10 attendance, pulled in 2 pages", () => {
     expect(replayed.results.filter((r) => r.status === "ALREADY_APPLIED")).toHaveLength(20);
   });
 });
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * Phase 5 — sales and transfers through the sync path (D5)
+ *
+ * The offline replay must produce exactly what the direct route produces, because
+ * both call the same service → `fn_post_sale` / `fn_create_transfer`. These tests
+ * prove that the *device* path is wired, and that a rejected entry does not take
+ * the rest of the batch down with it.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("sync push — sales and transfers (Phase 5)", () => {
+  let sellWarehouse: string;
+  let sellVariant: string;
+  let syncDevice: { id: string; token: string };
+
+  beforeAll(async () => {
+    const sql = getSql(TEST_ENV);
+    syncDevice = await deviceToken("sync-device-sales");
+
+    const w = await sql<{ id: string }[]>`
+      SELECT id FROM warehouses WHERE branch_id = ${fixtures.branches[0]!}::uuid LIMIT 1
+    `;
+    sellWarehouse = w[0]!.id;
+
+    const v = await sql<{ id: string }[]>`
+      SELECT id FROM variants WHERE company_id = ${fixtures.companyId}::uuid AND deleted_at IS NULL
+       ORDER BY created_at LIMIT 1
+    `;
+    sellVariant = v[0]!.id;
+
+    await sql`
+      INSERT INTO inventory_movements
+        (company_id, warehouse_id, variant_id, qty, reason, source_entity, source_id, client_uuid, occurred_at)
+      VALUES (${fixtures.companyId}::uuid, ${sellWarehouse}::uuid, ${sellVariant}::uuid,
+              1000, 'STOCK_RECEIPT', 'sync_fixture', gen_random_uuid(), gen_random_uuid(), now())
+    `;
+  });
+
+  function saleEntry(clientUuid: string) {
+    return {
+      client_id: clientUuid,
+      device_id: syncDevice.id,
+      entity: "sales",
+      op: "INSERT" as const,
+      payload: {
+        client_uuid: clientUuid,
+        branch_id: fixtures.branches[0],
+        warehouse_id: sellWarehouse,
+        device_id: syncDevice.id,
+        lines: [{ variant_id: sellVariant, qty: 1, unit_price: 100 }],
+        payment_method: "CASH",
+        cash_received: 100,
+      },
+    };
+  }
+
+  it("applies a pushed sale", async () => {
+    const res = await call("POST", "/v1/sync/push", {
+      token: syncDevice.token,
+      body: { entries: [saleEntry(randomUUID())] },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      results: { status: string; code?: string; detail?: string; row?: { invoice_number?: string } }[];
+    };
+    expect(
+      body.results[0]!.status,
+      `code=${body.results[0]!.code} detail=${body.results[0]!.detail}`,
+    ).toBe("APPLIED");
+    expect(body.results[0]!.row?.invoice_number).toBeTruthy();
+  });
+
+  it("answers ALREADY_APPLIED when the same sale is pushed twice", async () => {
+    const entry = saleEntry(randomUUID());
+    const first = await call("POST", "/v1/sync/push", {
+      token: syncDevice.token,
+      body: { entries: [entry] },
+    });
+    expect(((await first.json()) as { results: { status: string }[] }).results[0]!.status).toBe(
+      "APPLIED",
+    );
+
+    const second = await call("POST", "/v1/sync/push", {
+      token: syncDevice.token,
+      body: { entries: [entry] },
+    });
+    expect(((await second.json()) as { results: { status: string }[] }).results[0]!.status).toBe(
+      "ALREADY_APPLIED",
+    );
+  });
+
+  it("applies a pushed transfer", async () => {
+    const sql = getSql(TEST_ENV);
+    const wh = await sql<{ id: string }[]>`
+      SELECT id FROM warehouses WHERE branch_id = ${fixtures.branches[0]!}::uuid ORDER BY code LIMIT 2
+    `;
+    const dest = wh[1]?.id ?? wh[0]!.id;
+
+    const res = await call("POST", "/v1/sync/push", {
+      token: syncDevice.token,
+      body: {
+        entries: [
+          {
+            client_id: randomUUID(),
+            device_id: syncDevice.id,
+            entity: "transfers",
+            op: "INSERT",
+            payload: {
+              client_uuid: randomUUID(),
+              source_warehouse_id: wh[0]!.id,
+              destination_warehouse_id: dest,
+              lines: [{ variant_id: sellVariant, qty: 1 }],
+            },
+          },
+        ],
+      },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { results: { status: string }[] };
+    expect(body.results[0]!.status).toBe("APPLIED");
+  });
+
+  it("rejects one malformed entry without failing the batch", async () => {
+    const good = saleEntry(randomUUID());
+    const bad = { ...saleEntry(randomUUID()), payload: { client_uuid: "not-a-uuid" } };
+
+    const res = await call("POST", "/v1/sync/push", {
+      token: syncDevice.token,
+      body: { entries: [bad, good] },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { results: { status: string }[] };
+    expect(body.results[0]!.status).toBe("REJECTED");
+    // The healthy entry after it still applied.
+    expect(body.results[1]!.status).toBe("APPLIED");
+  });
+
+  it("a push and a direct POST of the same client_uuid produce one sale", async () => {
+    const clientUuid = randomUUID();
+    const entry = saleEntry(clientUuid);
+
+    // Fire both simultaneously: the unique index decides, not the application.
+    const [pushed, direct] = await Promise.all([
+      call("POST", "/v1/sync/push", { token: syncDevice.token, body: { entries: [entry] } }),
+      call("POST", "/v1/sales", {
+        token: await tokenFor("CASHIER"),
+        body: entry.payload,
+      }),
+    ]);
+    expect([200, 201]).toContain(pushed.status);
+    expect([200, 201]).toContain(direct.status);
+
+    const sql = getSql(TEST_ENV);
+    const rows = await sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM sales WHERE client_uuid = ${clientUuid}::uuid
+    `;
+    expect(rows[0]!.n).toBe(1);
+  });
+
+  it("pull delivers the new sale through change_log", async () => {
+    const clientUuid = randomUUID();
+    const sql = getSql(TEST_ENV);
+
+    // Baseline: the highest sequence that exists *before* the push. Pulling from
+    // 0 with a 500-row page would return the oldest 500 rows of a long-lived test
+    // database and never reach this sale — the assertion would fail for a reason
+    // that has nothing to do with the feature.
+    const baseline = await sql<{ seq: string | null }[]>`
+      SELECT max(seq)::text AS seq FROM change_log
+    `;
+    const cursor = Number(baseline[0]?.seq ?? 0);
+
+    await call("POST", "/v1/sync/push", {
+      token: syncDevice.token,
+      body: { entries: [saleEntry(clientUuid)] },
+    });
+
+    const after = (await (
+      await call("GET", `/v1/sync/pull?cursor=${cursor}&limit=500`, { token: syncDevice.token })
+    ).json()) as { changes: { entity: string; entity_id: string }[] };
+
+    // The sale and its line both reach the feed; the change_log triggers wrote them.
+    expect(after.changes.some((c) => c.entity === "sales")).toBe(true);
+  });
+});

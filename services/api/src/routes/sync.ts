@@ -54,6 +54,8 @@ interface PushResult {
   client_id: string;
   status: PushStatus;
   code?: string;
+  /** Present only on REJECTED: why the device's own entry could not be applied. */
+  detail?: string;
   row?: unknown;
 }
 
@@ -133,6 +135,10 @@ syncRoutes.post(
             client_id: entry.client_id,
             status: "REJECTED",
             code: apiError.code,
+            // The message is included in the push result on purpose: a device
+            // that cannot apply an entry needs to know *why* to fix it, and this
+            // is the device's own data.
+            detail: apiError.message,
           });
         }
         continue;

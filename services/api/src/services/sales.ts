@@ -1,4 +1,3 @@
-import { formatInvoiceNumberOrThrow } from "@biggest/core";
 import { Errors } from "../lib/errors";
 import { asApiError } from "../lib/db-errors";
 import { withRole, type Claims, type Sql } from "../db/client";
@@ -212,119 +211,35 @@ export async function createSale(
 
   try {
     return await withRole(env, claims, async (sql) => {
-      // Probe first: the Phase-3 trigger would silently skip a duplicate (NULL
-      // return), which cannot be told apart from a rejection after the fact.
-      const existing = await sql<{ id: string }[]>`
-        SELECT id FROM sales WHERE client_uuid = ${input.client_uuid}::uuid LIMIT 1
-      `;
-      if (existing[0]) return detail(sql, existing[0].id, "ALREADY_APPLIED");
-
-      const rule = await sql<{ require_customer: boolean }[]>`
-        SELECT coalesce(
-                 (SELECT (v.payload #>> '{}')::boolean
-                    FROM settings_versions v
-                   WHERE v.registry_key = 'sales.require_customer_for_credit'
-                     AND v.effective_at <= now()
-                   ORDER BY v.version DESC
-                   LIMIT 1),
-                 (SELECT (r.default_value #>> '{}')::boolean
-                    FROM settings_registry r
-                   WHERE r.key = 'sales.require_customer_for_credit'),
-                 false
-               ) AS require_customer
-      `;
-      if (rule[0]?.require_customer && !input.customer_id) {
-        throw Errors.badRequest(
-          "A customer is required for a credit sale.",
-          "CUSTOMER_REQUIRED_FOR_CREDIT",
-        );
-      }
-
-      const branchCode = await sql<{ code: string; device_label: string }[]>`
-        SELECT b.code AS code, d.label AS device_label
-          FROM branches b
-          JOIN devices d ON d.id = ${input.device_id}::uuid AND d.branch_id = b.id
-         WHERE b.id = ${input.branch_id}::uuid
-         LIMIT 1
-      `;
-      const code = branchCode[0]?.code;
-      const deviceLabel = branchCode[0]?.device_label;
-      if (!code || !deviceLabel) {
-        throw Errors.unprocessable("Unknown branch or device.", "INVALID_REFERENCE");
-      }
-
-      const invoiceSeq = await sql<{ n: number }[]>`
-        SELECT next_invoice_seq(${input.branch_id}::uuid, ${input.device_id}::uuid) AS n
-      `;
-      const seq = invoiceSeq[0]?.n;
-      if (typeof seq !== "number") throw Errors.internal("Invoice sequence unavailable.");
-
-      // The format is shared with the seed (`@biggest/core`), so a number printed
-      // by the API and one written offline use the same template.
-      const invoiceNumber = formatInvoiceNumberOrThrow(
-        { template: "{branch}-{device}-{seq:06d}" },
-        { branch: code, device: deviceLabel, seq },
-      );
-
-      const inserted = await sql<{ id: string }[]>`
-        INSERT INTO sales (
-          company_id, branch_id, warehouse_id, device_id, cashier_id, customer_id,
-          client_uuid, state, payment_method, paid, sale_discount, tax,
-          happened_at_device, happened_at_server, invoice_number, invoice_seq
-        ) VALUES (
-          current_company_id(),
+      // One call. The function validates the JWT claims, allocates the invoice
+      // number, inserts the header and the lines, and lets the Phase-3 triggers
+      // derive the totals and write the ledger — all as its owner, because
+      // `inventory_movements` is not writable by `authenticated` (Q2 / D-56).
+      //
+      // The TS layer deliberately does not compute money or stock here: it passes
+      // the line array through and reads back what the database decided.
+      // `sql.json(...)` is required: passing a JS array as a parameter makes
+      // postgres.js send a Postgres *array literal*, which `jsonb_array_length`
+      // rejects with "cannot get array length of a scalar".
+      const rows = await sql<{ sale_id: string; status: string; invoice_number: string }[]>`
+        SELECT * FROM fn_post_sale(
           ${input.branch_id}::uuid,
           ${input.warehouse_id}::uuid,
           ${input.device_id}::uuid,
-          ${claims.app_metadata.user_id}::uuid,
           ${input.customer_id ?? null}::uuid,
-          ${input.client_uuid}::uuid,
-          'POSTED',
-          ${input.payment_method}::payment_method,
-          ${input.cash_received ?? null}::numeric,
+          ${sql.json(input.lines as never)}::jsonb,
           ${input.sale_discount ?? 0}::numeric,
           ${input.tax ?? 0}::numeric,
-          ${input.happened_at_device ?? new Date().toISOString()}::timestamptz,
-          now(),
-          ${invoiceNumber},
-          ${seq}
+          ${input.payment_method},
+          ${input.cash_received ?? null}::numeric,
+          ${input.client_uuid}::uuid
         )
-        RETURNING id
       `;
 
-      const saleId = inserted[0]?.id;
-      if (!saleId) {
-        // Another writer won the race between the probe and this insert; report
-        // the winner rather than a phantom failure.
-        const raced = await sql<{ id: string }[]>`
-          SELECT id FROM sales WHERE client_uuid = ${input.client_uuid}::uuid LIMIT 1
-        `;
-        if (!raced[0]) throw Errors.internal("Sale insert produced no row.");
-        return detail(sql, raced[0].id, "ALREADY_APPLIED");
-      }
+      const row = rows[0];
+      if (!row) throw Errors.internal("fn_post_sale returned no row.");
 
-      // Lines. `line_total` is NOT NULL and the triggers are AFTER, so the caller
-      // supplies it: `qty * unit_price - line_discount`, computed here in SQL to
-      // avoid a float round trip. The parent's subtotal/tax/total are still derived
-      // by `fn_sale_lines_sync_totals` — this is the single number the schema asks
-      // the caller for, and it must agree with the guard's sum exactly.
-      for (const line of input.lines) {
-        await sql`
-          INSERT INTO sale_lines (company_id, sale_id, variant_id, qty, unit_price, line_discount, line_total)
-          VALUES (
-            current_company_id(),
-            ${saleId}::uuid,
-            ${line.variant_id}::uuid,
-            ${line.qty},
-            ${line.unit_price}::numeric,
-            ${line.line_discount ?? 0}::numeric,
-            (${line.qty}::numeric * ${line.unit_price}::numeric - ${line.line_discount ?? 0}::numeric)
-          )
-        `;
-      }
-
-      // The invoice number and totals are assigned as the lines land, so re-read.
-      return detail(sql, saleId, "APPLIED");
+      return detail(sql, row.sale_id, row.status === "ALREADY_APPLIED" ? "ALREADY_APPLIED" : "APPLIED");
     });
   } catch (error) {
     throw asApiError(error);
@@ -372,17 +287,18 @@ export async function cancelSale(
         };
       }
 
-      await sql`
-        UPDATE sales
-           SET state = 'CANCELLED',
-               cancelled_reason = ${reason},
-               cancelled_by = ${claims.app_metadata.user_id}::uuid,
-               cancelled_at = now()
-         WHERE id = ${saleId}::uuid
+      // The state change and the inventory restore are one database operation.
+      // `fn_cancel_sale` (SECURITY DEFINER) re-checks the same authorisation from
+      // the JWT and moves the state; the Phase-3 trigger posts the reversing
+      // ledger entry. Doing the UPDATE here would fail: a CASHIER has no write
+      // policy on `sales`, and the reversal needs the ledger.
+      const cancelled = await sql<{ sale_id: string; status: string }[]>`
+        SELECT * FROM fn_cancel_sale(${saleId}::uuid, ${reason})
       `;
+      const status = cancelled[0]?.status === "ALREADY_CANCELLED" ? "ALREADY_CANCELLED" : "CANCELLED";
 
       return {
-        status: "CANCELLED" as const,
+        status: status as "CANCELLED" | "ALREADY_CANCELLED",
         sale: await hydrateHeader(sql, saleId),
         movements: await findMovements(sql, saleId),
       };

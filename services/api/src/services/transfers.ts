@@ -212,66 +212,23 @@ export async function createTransfer(
 
   try {
     return await withRole(env, claims, async (sql) => {
-      await assertWarehousesInScope(
-        sql,
-        claims,
-        input.source_warehouse_id,
-        input.destination_warehouse_id,
-      );
-
-      const existing = await sql<{ id: string }[]>`
-        SELECT id FROM transfers WHERE client_uuid = ${input.client_uuid}::uuid LIMIT 1
-      `;
-      if (existing[0]) return hydrate(sql, existing[0].id);
-
-      // Per-day, per-company reference. `TRF-YYYYMMDD-NNNN`.
-      const seq = await sql<{ n: number }[]>`
-        SELECT (count(*) + 1)::int AS n
-          FROM transfers
-         WHERE company_id = current_company_id()
-           AND created_at::date = current_date
-      `;
-      const reference = `TRF-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${String(
-        seq[0]?.n ?? 1,
-      ).padStart(4, "0")}`;
-
-      const inserted = await sql<{ id: string }[]>`
-        INSERT INTO transfers (
-          company_id, reference, source_warehouse_id, destination_warehouse_id,
-          state, requested_by, note, device_id, client_uuid,
-          happened_at_device, happened_at_server
-        ) VALUES (
-          current_company_id(),
-          ${reference},
+      // One call. `fn_create_transfer` validates the warehouses against the JWT,
+      // allocates the per-day reference and inserts header + lines as its owner,
+      // because `transfers_write` only admits the owner or a sys admin — and the
+      // people who move stock are branch managers and warehouse keepers.
+      const rows = await sql<{ transfer_id: string; reference: string; state: string }[]>`
+        SELECT * FROM fn_create_transfer(
           ${input.source_warehouse_id}::uuid,
           ${input.destination_warehouse_id}::uuid,
-          'DRAFT',
-          ${claims.app_metadata.user_id}::uuid,
+          ${sql.json(input.lines as never)}::jsonb,
           ${input.note ?? null},
           ${input.device_id ?? null}::uuid,
-          ${input.client_uuid}::uuid,
-          ${input.happened_at_device ?? new Date().toISOString()}::timestamptz,
-          now()
+          ${input.client_uuid}::uuid
         )
-        RETURNING id
       `;
-      const transferId = inserted[0]?.id;
-      if (!transferId) throw Errors.internal("Transfer insert produced no row.");
-
-      for (const line of input.lines) {
-        await sql`
-          INSERT INTO transfer_lines (company_id, transfer_id, variant_id, qty_sent, unit_cost)
-          VALUES (
-            current_company_id(),
-            ${transferId}::uuid,
-            ${line.variant_id}::uuid,
-            ${line.qty},
-            ${line.unit_cost ?? null}::numeric
-          )
-        `;
-      }
-
-      return hydrate(sql, transferId);
+      const row = rows[0];
+      if (!row) throw Errors.internal("fn_create_transfer returned no row.");
+      return hydrate(sql, row.transfer_id);
     });
   } catch (error) {
     throw asApiError(error);
@@ -338,22 +295,23 @@ async function transition(
 
 export function approveTransfer(env: Pick<Bindings, "DATABASE_URL">, claims: Claims, id: string) {
   return transition(env, claims, id, "APPROVED", "APPROVED", async (sql) => {
-    await sql`
-      UPDATE transfers SET state = 'APPROVED', approved_by = ${claims.app_metadata.user_id}::uuid
-       WHERE id = ${id}::uuid
-    `;
+    // The state change is performed by the SECURITY DEFINER orchestrator, which
+    // re-checks the caller's scope from the JWT and lets `fn_transfer_state_guard`
+    // decide legality. A raw UPDATE here would be refused: `authenticated` has no
+    // write policy on `transfers`.
+    await sql`SELECT * FROM fn_transfer_approve(${id}::uuid)`;
   });
 }
 
 export function prepareTransfer(env: Pick<Bindings, "DATABASE_URL">, claims: Claims, id: string) {
   return transition(env, claims, id, "PREPARING", "PREPARING", async (sql) => {
-    await sql`UPDATE transfers SET state = 'PREPARING' WHERE id = ${id}::uuid`;
+    await sql`SELECT * FROM fn_transfer_transition(${id}::uuid, 'PREPARING'::transfer_state)`;
   });
 }
 
 export function shipTransfer(env: Pick<Bindings, "DATABASE_URL">, claims: Claims, id: string) {
   return transition(env, claims, id, "IN_TRANSIT", "IN_TRANSIT", async (sql) => {
-    await sql`UPDATE transfers SET state = 'IN_TRANSIT' WHERE id = ${id}::uuid`;
+    await sql`SELECT * FROM fn_transfer_ship(${id}::uuid)`;
   });
 }
 
@@ -364,10 +322,7 @@ export function cancelTransfer(
   reason: string,
 ) {
   return transition(env, claims, id, "CANCELLED", "CANCELLED", async (sql) => {
-    await sql`
-      UPDATE transfers SET state = 'CANCELLED', cancel_reason = ${reason}
-       WHERE id = ${id}::uuid
-    `;
+    await sql`SELECT * FROM fn_transfer_cancel(${id}::uuid, ${reason})`;
   });
 }
 
@@ -395,95 +350,23 @@ export async function receiveTransfer(
 
   try {
     return await withRole(env, claims, async (sql) => {
-      const locked = await sql<{ id: string }[]>`
-        SELECT id FROM transfers WHERE id = ${id}::uuid FOR UPDATE
+      // Delegated. `fn_transfer_receive` locks the transfer, validates the lines
+      // against what was sent, accumulates the counters, decides PARTIALLY_RECEIVED
+      // vs RECEIVED, and lets the Phase-3 trigger write the ledger. Re-implementing
+      // that here would be a second copy of the same rules.
+      const result = await sql<{ transfer_id: string; status: string; state: string }[]>`
+        SELECT * FROM fn_transfer_receive(
+          ${id}::uuid,
+          ${sql.json(lines as never)}::jsonb
+        )
       `;
-      if (!locked[0]) throw Errors.notFound("Transfer");
+      const row = result[0];
+      if (!row) throw Errors.internal("fn_transfer_receive returned no row.");
 
-      const current = await findTransfer(sql, id);
-      if (!current) throw Errors.notFound("Transfer");
-
-      if (current.state === "RECEIVED") {
-        return {
-          status: "ALREADY_IN_STATE" as const,
-          transfer: current,
-          lines: await findTransferLines(sql, id),
-        };
-      }
-      if (!PRECONDITIONS.in_transit_receive!.includes(current.state)) {
-        throw Errors.badRequest(
-          `Cannot receive a transfer in state ${current.state}.`,
-          "INVALID_STATE_TRANSITION",
-        );
-      }
-
-      const allowPartial = await sql<{ allow: boolean }[]>`
-        SELECT coalesce(
-                 (SELECT (v.payload #>> '{}')::boolean
-                    FROM settings_versions v
-                   WHERE v.registry_key = 'transfers.allow_partial_receive'
-                     AND v.effective_at <= now()
-                   ORDER BY v.version DESC
-                   LIMIT 1),
-                 (SELECT (r.default_value #>> '{}')::boolean
-                    FROM settings_registry r
-                   WHERE r.key = 'transfers.allow_partial_receive'),
-                 true
-               ) AS allow
-      `;
-
-      const existing = await findTransferLines(sql, id);
-      const byId = new Map(existing.map((l) => [l.id, l]));
-
-      let anyReceived = false;
-      for (const line of lines) {
-        const target = byId.get(line.line_id);
-        if (!target) {
-          throw Errors.unprocessable(
-            `Line ${line.line_id} does not belong to this transfer.`,
-            "RECEIVE_LINE_UNKNOWN",
-          );
-        }
-        const remaining = target.qty_sent - target.qty_received;
-        if (line.qty_received > remaining) {
-          throw Errors.badRequest(
-            `Line ${line.line_id}: received ${line.qty_received} exceeds the ${remaining} outstanding.`,
-            "RECEIVE_EXCEEDS_SENT",
-          );
-        }
-        if (!allowPartial[0]?.allow && line.qty_received !== remaining) {
-          throw Errors.badRequest(
-            "Partial receive is disabled; every line must be received in full.",
-            "PARTIAL_RECEIVE_DISABLED",
-          );
-        }
-        anyReceived = true;
-
-        // The update fires `fn_transfer_post_ledger`, which is what actually moves
-        // stock. This statement only records the counter.
-        await sql`
-          UPDATE transfer_lines
-             SET qty_received = qty_received + ${line.qty_received}
-           WHERE id = ${line.line_id}::uuid
-        `;
-      }
-
-      const after = await findTransferLines(sql, id);
-      const complete = after.every((l) => l.qty_received >= l.qty_sent);
-      const nextState: TransferState = complete ? "RECEIVED" : "PARTIALLY_RECEIVED";
-
-      await sql`
-        UPDATE transfers
-           SET state = ${nextState}::transfer_state,
-               received_by = ${claims.app_metadata.user_id}::uuid
-         WHERE id = ${id}::uuid
-      `;
-
-      void anyReceived;
       return {
-        status: "APPLIED" as const,
+        status: row.status === "ALREADY_IN_STATE" ? ("ALREADY_IN_STATE" as const) : ("APPLIED" as const),
         transfer: await hydrate(sql, id).then((d) => d.transfer),
-        lines: after,
+        lines: await findTransferLines(sql, id),
       };
     });
   } catch (error) {

@@ -79,7 +79,7 @@ describe("smoke: sales + transfers routes", () => {
       },
     });
     const body = await res.json();
-    expect(res.status, JSON.stringify(body).slice(0, 400)).toBe(201);
+    expect(res.status, JSON.stringify(body).slice(0, 500)).toBe(201);
   });
 
   it("POST /v1/transfers creates a DRAFT transfer", async () => {

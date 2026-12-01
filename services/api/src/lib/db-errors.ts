@@ -1,5 +1,6 @@
 import { ApiError, Errors } from "../lib/errors";
 import { dbErrorInfo } from "../db/client";
+import { logger } from "./logger";
 
 /**
  * Translate a database rejection into the API's error vocabulary.
@@ -16,7 +17,7 @@ import { dbErrorInfo } from "../db/client";
 export function asApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error;
 
-  const { code, constraint_name } = dbErrorInfo(error);
+  const { code, constraint_name, detail } = dbErrorInfo(error);
   const message = error instanceof Error ? error.message : String(error);
 
   // Our triggers raise `check_violation` (23514) or `raise_exception` (P0001)
@@ -48,6 +49,15 @@ export function asApiError(error: unknown): ApiError {
   if (code === "42501") {
     return Errors.forbidden("Not permitted for this row.", "SCOPE_VIOLATION");
   }
+
+  // Anything unmapped is genuinely unexpected; keep the SQLSTATE in the log so a
+  // 500 is diagnosable, without leaking it to the client.
+  logger.error("db.unmapped_error", {
+    sqlstate: code,
+    constraint: constraint_name,
+    detail,
+    message,
+  });
 
   return Errors.internal();
 }

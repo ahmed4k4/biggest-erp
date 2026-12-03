@@ -96,6 +96,25 @@ export async function limitSync(
   }
 }
 
+/**
+ * Per-caller burst limit for a write endpoint.
+ *
+ * Keyed by `action` + the caller's id rather than by IP: a shop's terminals share
+ * one NAT address, so an IP bucket would let one runaway terminal lock out the
+ * branch. The window is the same one minute as the others.
+ */
+export async function limitWrite(
+  kv: KVNamespaceLike | undefined,
+  subject: string,
+  action: string,
+  limit = 120,
+): Promise<void> {
+  const res = await hit(kv, `rl:write:${action}:${subject}`, limit, 60_000, Date.now());
+  if (!res.allowed) {
+    throw Errors.tooMany(`Too many ${action} requests. Try again shortly.`, res.retryAfter);
+  }
+}
+
 /** Tests only. */
 export function resetRateLimits(): void {
   memory.clear();

@@ -4,6 +4,53 @@ All notable changes to this project. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] — 2026-12-03 — Phase 5: Sales, Transfers, Orders
+
+### Added
+
+- **Sales** (`POST /v1/sales`) — one `SECURITY DEFINER` orchestrator,
+  `fn_post_sale`, validates the caller's tenant and branch scope from the JWT,
+  allocates the invoice number *after* every rejection rule (so a refused sale no
+  longer burns a number), and lets the Phase-3 triggers derive every total.
+  Idempotent on `client_uuid`.
+- **Transfers** (`POST /v1/transfers`) — the full `DRAFT → APPROVED → PREPARING →
+  IN_TRANSIT → RECEIVED` machine, one orchestrator per transition, with the
+  legality table still owned by the Phase-3 guard trigger.
+- **Cashbox close** (`POST /v1/cashbox-sessions/:id/close`) — delegates the
+  arithmetic to invariant 14 and promotes Phase 3's hard "zero difference" rule to
+  the `cashbox.close_requires_zero_diff` policy. The check-then-close sequence takes
+  the row lock first, so a retried close replays instead of erroring.
+- **Attendance corrections** (`POST /v1/attendance/:id/correct`) — a correction is
+  a *new* row pointing at the original, which stays byte-identical (invariant 10).
+  Managers correct anything in scope; anyone else only their own same-day punch.
+- **Online orders** (`POST /v1/online-orders`, `…/confirm|ship|deliver|cancel`) —
+  stock is held as a reservation from `PENDING` and becomes an `inventory_movements`
+  row exactly once, at `DELIVERED`. Cancelling a shipped order records
+  `ORDER_RETURN`.
+- **Storefront token auth** — the public order path has no JWT, so a hashed
+  `storefront_tokens` row is resolved server-side into a transaction-local GUC. A
+  `company_id` in the request body can only be *rejected*, never used to pick a
+  tenant.
+- **Per-IP login limit** — 5 failures per address per 15 minutes, additive to the
+  per-phone lockout, so one source spraying many phones is stopped.
+
+### Fixed
+
+- **`change_log` leaked other-branch rows to a device.** The policy checked only
+  the company, so a device token could read every branch of its tenant. It now
+  honours `branch_scope`. The API's own `WHERE` had masked it, and the RLS assertion
+  written to catch it had never had branch-scoped rows to read.
+
+### Changed
+
+- `withSystem` (owner-role) call sites: 3 → **4**, the addition being the storefront
+  token resolver, which is pre-tenant by definition. Each site is named in the
+  decision log.
+
+### Tests
+
+- 361 API tests (24 files), 109 SQL assertions, 91.8% line coverage.
+
 ## [0.4.0] — 2026-11-30 — Phase 4: API worker
 
 ### Added

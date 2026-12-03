@@ -55,6 +55,20 @@ Or by hand: **Settings → Branches → Add branch protection rule**.
 | Protect tags matching `archive/*` | ✅                         | these are the permanent forensic copies |
 | Signed tags                       | recommended (`git tag -s`) | provenance for a release                |
 | Immutable                         | ✅ no update, no delete    |                                         |
+| Who may push tags                 | **maintainers only**       | an accidental tag push is a fake release |
+
+## Merge strategy (enforces ADR-002)
+
+| Setting on the repository (Settings → General → Pull requests) | Value |
+|---|---|
+| Allow merge commits | ❌ |
+| **Allow squash merging** | **✅** (the only enabled strategy) |
+| Allow rebase merging | ❌ |
+| Automatically delete head branches | ✅ |
+
+With only squash-merge enabled, a PR to `main` cannot drag `develop`'s superseded
+commits onto the release branch — GitHub offers no other button. This is the
+mechanical enforcement of ADR-002, not a convention someone has to remember.
 
 ## `archive/*` branches
 

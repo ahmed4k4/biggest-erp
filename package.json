@@ -1,6 +1,6 @@
 {
   "name": "biggest-erp",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "BIGGEST — multi-branch retail ERP for a men's fashion brand. Monorepo: admin, store, branch-agent, api worker.",
   "packageManager": "pnpm@10.20.0",
@@ -31,6 +31,7 @@
     "package:sh": "bash scripts/package.sh",
     "package:ps1": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1",
     "lint:bom": "node scripts/check-bom.mjs",
+    "validate:ci": "node scripts/validate-workflow.mjs",
     "fix:bom": "node scripts/strip-bom.mjs",
     "prepare": "node scripts/install-hooks.mjs"
   },
@@ -43,6 +44,7 @@
     "rimraf": "6.1.4",
     "turbo": "2.5.8",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.46.4"
+    "typescript-eslint": "8.46.4",
+    "yaml": "2.6.1"
   }
 }

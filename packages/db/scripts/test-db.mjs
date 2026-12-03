@@ -18,26 +18,38 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
-/** Pipe one SQL file into psql inside the disposable container. */
+/** Pipe one SQL file into psql inside the disposable container.
+ *
+ * Two modes:
+ *   - default (local development): `docker exec biggest-db psql …`, no credentials
+ *     needed and the container is already running.
+ *   - `TEST_DB_HOST` set: connect to that server directly with `psql`. CI uses
+ *     this, because a GitHub runner has no `biggest-db` container to exec into —
+ *     Postgres is a service container on localhost.
+ */
 function psql(sql) {
-  return spawnSync(
-    "docker",
-    [
-      "exec",
-      "-i",
-      "biggest-db",
-      "psql",
-      "-U",
-      "postgres",
-      "-d",
-      "biggest",
-      "-v",
-      "ON_ERROR_STOP=1",
-      "-f",
-      "-",
-    ],
-    { input: sql, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
-  );
+  const host = process.env.TEST_DB_HOST;
+  const args = host
+    ? [
+        "-h", host,
+        "-p", process.env.TEST_DB_PORT ?? "5432",
+        "-U", process.env.TEST_DB_USER ?? "postgres",
+        "-d", process.env.TEST_DB_NAME ?? "biggest",
+        "-v", "ON_ERROR_STOP=1",
+        "-f", "-",
+      ]
+    : [
+        "exec", "-i", "biggest-db", "psql",
+        "-U", "postgres", "-d", "biggest",
+        "-v", "ON_ERROR_STOP=1", "-f", "-",
+      ];
+
+  return spawnSync(host ? "psql" : "docker", args, {
+    input: sql,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    env: host ? { ...process.env, PGPASSWORD: process.env.TEST_DB_PASSWORD ?? "postgres" } : process.env,
+  });
 }
 
 const suites = [

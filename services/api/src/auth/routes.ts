@@ -15,7 +15,13 @@ import { requireAuth } from "./middleware";
 import { findUserById, findUserByPhone, updatePinHash, verifyPin } from "./users";
 import { hashPin } from "./pin";
 import { logger } from "../lib/logger";
-import { checkLoginLimit, clearLoginFailures, recordLoginFailure } from "./brute-force";
+import {
+  checkLoginIpLimit,
+  checkLoginLimit,
+  clearLoginFailures,
+  recordLoginFailure,
+  recordLoginIpAttempt,
+} from "./brute-force";
 import { LoginBody, LogoutBody, RefreshBody, TwoFactorVerifyBody } from "../schemas";
 import { permissionsOf, SETTING_READ_LEVELS, type Role } from "../rbac/matrix";
 import type { Claims } from "../db/client";
@@ -69,6 +75,20 @@ function claimsFor(
 authRoutes.post("/login", zValidator("json", LoginBody, validationHook), async (c) => {
   const { phone, pin } = c.req.valid("json");
   const kv = c.env.RATELIMIT_KV;
+
+  // Per-IP first (D-56): it is the cheaper check and it stops a spray across many
+  // phone numbers. The per-phone lockout below is still the primary control for a
+  // targeted guess at one employee.
+  const ip =
+    c.req.header("CF-Connecting-IP") ?? c.req.header("X-Forwarded-For") ?? "unknown";
+  const ipLimit = await checkLoginIpLimit(kv, ip);
+  if (ipLimit.limited) {
+    throw Errors.tooMany(
+      `Too many login attempts from this address. Try again in ${ipLimit.retryAfterSeconds}s.`,
+      ipLimit.retryAfterSeconds,
+    );
+  }
+  await recordLoginIpAttempt(kv, ip);
 
   const limit = await checkLoginLimit(kv, phone);
   if (limit.limited) {

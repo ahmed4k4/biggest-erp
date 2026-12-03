@@ -6,6 +6,9 @@ import { requireAuth, requireDevice } from "../auth/middleware";
 import { requirePermission } from "../rbac/middleware";
 import { withRole, withSystem, type Claims, type Sql } from "../db/client";
 import type { Bindings } from "../env";
+import { createSale } from "../services/sales";
+import { createTransfer } from "../services/transfers";
+import { asApiError } from "../lib/db-errors";
 import { Errors } from "../lib/errors";
 import { MAX_PULL_LIMIT, MAX_PUSH_BATCH, SyncPullQuery, SyncPushBody } from "../schemas";
 import { limitSync } from "../middleware/rate-limit";
@@ -31,8 +34,19 @@ import { limitSync } from "../middleware/rate-limit";
 
 export const syncRoutes = new Hono<AppEnv>();
 
-/** Entities this phase can apply. Anything else is deferred to Phase 5. */
-const APPLICABLE = new Set(["customers", "attendance_events"]);
+/**
+ * Entities this phase can apply.
+ *
+ * Phase 4 applied `customers` and `attendance_events`. Phase 5 adds sales and
+ * transfers, and — critically — they are applied by calling the **same service
+ * functions** the HTTP routes use. A second implementation for the offline path
+ * would be a second place for the money and the state machine to drift.
+ *
+ * `sale_line` and `transfer_line` are not separate entries: a sale arrives with
+ * its lines, and splitting it would allow a half-applied sale. A device that sends
+ * individual lines gets NOT_YET_APPLICABLE for them, which is the honest answer.
+ */
+const APPLICABLE = new Set(["customers", "attendance_events", "sales", "transfers"]);
 
 type PushStatus = "APPLIED" | "ALREADY_APPLIED" | "NOT_YET_APPLICABLE" | "REJECTED";
 
@@ -40,6 +54,8 @@ interface PushResult {
   client_id: string;
   status: PushStatus;
   code?: string;
+  /** Present only on REJECTED: why the device's own entry could not be applied. */
+  detail?: string;
   row?: unknown;
 }
 
@@ -81,6 +97,50 @@ syncRoutes.post(
           status: "NOT_YET_APPLICABLE",
           code: "PHASE_5",
         });
+        continue;
+      }
+
+      // Sales and transfers delegate to the services, so the direct route and the
+      // offline replay share one implementation of scope, idempotency and the
+      // state machine. Their own idempotency (sales.client_uuid, the transfer's
+      // client_uuid) is the authority; `claimEntry` is not used for them, because
+      // the ledger row must only exist once the business row does.
+      if (entry.entity === "sales" || entry.entity === "transfers") {
+        try {
+          if (entry.entity === "sales") {
+            const { CreateSaleBody } = await import("../schemas/phase5");
+            const parsed = CreateSaleBody.parse(entry.payload);
+            const detail = await createSale(c.env, claims, parsed);
+            results.push({
+              client_id: entry.client_id,
+              status: detail.status,
+              row: detail.sale,
+            });
+          } else {
+            const { CreateTransferBody } = await import("../schemas/phase5");
+            const parsed = CreateTransferBody.parse(entry.payload);
+            const detail = await createTransfer(c.env, claims, parsed);
+            results.push({
+              client_id: entry.client_id,
+              // A transfer that already existed is the same outcome for the device.
+              status: "APPLIED",
+              row: detail.transfer,
+            });
+          }
+        } catch (error) {
+          // One bad entry is reported in place; the batch continues. The device
+          // can then fix and re-send just that entry.
+          const apiError = asApiError(error);
+          results.push({
+            client_id: entry.client_id,
+            status: "REJECTED",
+            code: apiError.code,
+            // The message is included in the push result on purpose: a device
+            // that cannot apply an entry needs to know *why* to fix it, and this
+            // is the device's own data.
+            detail: apiError.message,
+          });
+        }
         continue;
       }
 

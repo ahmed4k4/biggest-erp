@@ -3,6 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-11-30
 - **Supersedes:** the ad-hoc "commit to main, tag at phase end" habit from Phases 1–3.
+- **See also:** ADR-002 for the release process (cut release branch, PR, squash-merge, tag, back-merge).
 
 ## Context
 

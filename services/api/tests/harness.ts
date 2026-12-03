@@ -204,17 +204,31 @@ export async function tokenFor(role: Role): Promise<string> {
   });
 }
 
-/** Register a device (as the owner) and return a device token + its id. */
-export async function deviceToken(label = "test-device"): Promise<{ id: string; token: string }> {
+/**
+ * Register a device (as the owner) and return a device token + its id.
+ *
+ * The *label* carries a random suffix, and that is deliberate. The invoice number
+ * is `<branch>-<device.label>-<seq>` and `sales_branch_device_seq_uq` is unique,
+ * while the test database is a long-lived container that every run appends to.
+ * Before this, a second run created a second device called `sync-device-a`; the
+ * sale then allocated sequence 1 again and the batch failed with
+ * `sales_invoice_number_uq` — a test defect that looked exactly like a product
+ * bug. A unique label per run makes every run independent without ever deleting
+ * a row.
+ */
+export async function deviceToken(
+  label = "test-device",
+): Promise<{ id: string; token: string }> {
   const ownerToken = await tokenFor("SYS_SUPER_ADMIN");
   const f = await loadFixtures();
   const rawToken = newDeviceToken();
   const hash = await hashToken(rawToken);
+  const uniqueLabel = `${label.slice(0, 24)}-${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 5)}`;
 
   const sql = getSql(TEST_ENV);
   const rows = await sql<{ id: string }[]>`
     INSERT INTO devices (company_id, branch_id, kind, token_hash, label, status)
-    VALUES (${f.companyId}::uuid, ${f.branches[0]!}::uuid, 'BRANCH_AGENT', ${hash}, ${label}, 'ACTIVE')
+    VALUES (${f.companyId}::uuid, ${f.branches[0]!}::uuid, 'BRANCH_AGENT', ${hash}, ${uniqueLabel}, 'ACTIVE')
     RETURNING id
   `;
   const deviceId = rows[0]!.id;

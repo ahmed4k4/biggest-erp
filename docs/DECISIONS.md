@@ -4,6 +4,11 @@ Every non-obvious choice, the alternatives that were rejected, and why.
 Newest at the bottom. If a decision is reversed, it is struck through and the
 replacement is logged — the history matters more than a tidy file.
 
+**Numbering rule:** decisions are globally unique. D-54/D-55 in the Phase-4 section
+are git-flow and migration-0014 (cited in ADR-001/002). Phase-5 decisions start at
+D-60; the double allocation of D-54/D-55 that happened while Phase 5 was being
+written was corrected on 2026-12-01 without renumbering the Phase-4 pair.
+
 ---
 
 ## D-01 · Next.js `output: 'export'` for both web apps
@@ -905,7 +910,7 @@ impersonates a connection and asserts policy behaviour.
 manifests with a PowerShell `ConvertTo-Json` round-trip. The result carried a
 BOM, `\u0027`-escaped quotes, `\u003e` for `>`, and 4-space re-indentation. Since
 `JSON.parse` rejects a leading U+FEFF, `pnpm build`, `pnpm test:core` and
-`pnpm test:api` all failed with `SyntaxError: Unexpected token '﻿'` before
+`pnpm test:api` all failed with `SyntaxError: Unexpected token ''` before
 executing one line of application code. The damage is invisible in an editor and
 survived a full session.
 
@@ -1065,3 +1070,142 @@ development, where it is a 400 with a clear name.
 share a cached response — one tenant's data returned to another.
 
 **Verified.** `tests/idempotency.test.ts` (7 cases) and `tests/settings-devices.test.ts`.
+
+---
+
+## Phase 5 Part 1 (prompt #6) — decisions taken while unblocking Q2
+
+## D-60 · Q2 is resolved with **Option C**: one SECURITY DEFINER orchestrator per write path
+
+**Context.** `inventory_movements` is append-only and has **no INSERT policy**, and
+every ledger trigger (`fn_sale_post_ledger`, `fn_sale_lines_post_on_insert`,
+`fn_transfer_post_ledger`) is SECURITY INVOKER. Under `SET LOCAL ROLE
+authenticated` — the only mode the Worker may use (D-49) — a sale inserts its
+header, the first line fires the ledger write, and the whole transaction dies with
+`42501`. A sale therefore could not be posted through the API at all.
+
+**Options considered.** (a) an INSERT policy for `authenticated` on the ledger —
+rejected: the ledger is the stock audit trail and the application must not be able
+to fabricate history; (b) `SECURITY DEFINER` triggers — rejected: every caller who
+can insert a sale line could then write a movement, which is exactly what the
+Phase-3 design forbids; (c) one audited entry point per operation.
+
+**Decision.** (c). Migration `0016_security_definer_orchestrators.sql` adds seven
+functions — `fn_post_sale`, `fn_cancel_sale`, `fn_transfer_approve`,
+`fn_transfer_ship`, `fn_transfer_receive`, `fn_transfer_cancel`,
+`fn_create_transfer` — plus two SQL helpers (`fn_claim_company`, `fn_claim_user`,
+`fn_claim_is_company_wide`, `fn_branch_in_scope`). Each is `SECURITY DEFINER` with
+`SET search_path = public, auth`, reads `company_id` / `user_id` / `branch_ids`
+**from `auth.jwt()` and never from a parameter**, rejects with `NO_TENANT_CONTEXT`
+or `SCOPE_VIOLATION` before writing, has `EXECUTE` revoked from `PUBLIC` and granted
+to `authenticated` only, and never writes `inventory_movements` itself — the
+Phase-3 triggers still do, running as the same owner.
+
+**Why the Worker's role is `authenticated` and not `service_role`.** The Worker
+connects as the owner and immediately downgrades with `SET LOCAL ROLE
+authenticated` (D-49). `authenticated` is therefore the role that must hold
+EXECUTE; granting `service_role` would be a second, unused principal.
+
+**Cost accepted.** Business orchestration now lives in PL/pgSQL. It is confined to
+orchestration — scope checks, the invoice number, header + lines — and the
+arithmetic stays in the Phase-3 triggers. Revisit only if the functions grow
+business rules.
+
+**Verified.** `supabase/tests/api_rls.sql` blocks 9–14 and `tests/sales.test.ts` +
+`tests/transfers.test.ts`.
+
+## D-61 · A rejected sale must not consume an invoice number
+
+**Decision.** `fn_post_sale` validates *everything it can* before allocating the
+number: lines present, device known, scope checked. `next_invoice_seq` is
+deliberately **not** rollback-safe (it mimics a sequence, so gaps are expected in
+production), which means any rejection *after* allocation burns a number for good.
+
+**Why it matters.** The first implementation allocated first. With a device that
+was recreated across test runs the sequence restarted per device and every
+rejected attempt still wrote `next_seq`, so the retry collided on
+`sales_invoice_number_uq` — once for the whole batch. The symptom looked like a
+product bug and was an ordering bug in the function.
+
+**Verified.** `tests/sync.test.ts > sync push — sales and transfers (Phase 5)` (6
+cases) fails before the reorder and passes after it.
+
+## D-62 · Per-IP login limit is additive to the per-phone lockout
+
+**Decision.** `POST /v1/auth/login` checks **five attempts per IP per 15 minutes**
+*before* the per-phone rule (D-50), then still applies the per-phone lockout. The
+counter lives beside the per-phone one (`auth/brute-force.ts`, `login_ip:<ip>`), in
+the same KV namespace and with the same reset helper.
+
+**Why additive, not a replacement.** D-50 deliberately chose per-phone because
+shops share a NAT, so an IP lock must not be the *primary* control. But a
+per-phone rule alone does nothing against one source spraying many phones — the
+attack that matters with a public login endpoint. Per-IP is the cheap, broad first
+gate; per-phone stays the targeted one.
+
+**Verified.** `tests/login-ratelimit.test.ts` (4 cases: five failures from one
+address → `429 RATE_LIMITED` + `retry_after`; the block does not leak to another
+address; a valid login passes with room left; the per-phone lockout still fires
+when each attempt comes from a different address).
+
+---
+
+## D-66 · The public storefront resolves its tenant from a token, never from the body
+
+**Decision.** A customer placing an online order has no JWT, so there is no
+`company_id` for RLS or for the orchestrators. `storefront_tokens` holds a SHA-256
+of a per-company token; the public route passes the plaintext to
+`fn_resolve_storefront_token`, which finds the ACTIVE row, pins the company in a
+**transaction-local** GUC (`app.storefront_company_id`), and returns it.
+`fn_create_online_order` reads the GUC first and the JWT second.
+
+**The rule that makes this safe.** `p_company_id` is accepted as an argument *only
+to be rejected*: if it disagrees with the trusted source the call raises
+`SCOPE_VIOLATION`. A body-supplied company can therefore never select a tenant.
+
+**Why not grant `anon` an INSERT.** Then RLS would have to derive "which company"
+from request data — the exact hole the orchestrators exist to close. The token
+resolves the tenant *before* any write, and the write still goes through the audited
+function.
+
+**Cost, stated plainly.** This is the 4th `withSystem` site (D-49): a public route
+holds an owner-role transaction for the duration of the token lookup. It is bounded
+to one lookup plus one SECURITY DEFINER call, both pre-tenant by definition, and the
+route is rate-limited per token. It is recorded here rather than hidden because
+D-49's whole point is that every bypass is named.
+
+**Verified.** `tests/online-orders.test.ts > IGNORES a company_id in the body — the
+token decides the tenant`; `api_rls.sql` block 17 (the same assertion at SQL level).
+
+## D-67 · `change_log_select` must honour `branch_scope` (security fix)
+
+**The defect.** The policy was `USING (can_see_company(company_id))` — company only.
+`change_log` carries a `branch_scope uuid[]` *precisely* so a DEVICE can be limited
+to its own branch, and the pull route filters on it in SQL, but the policy never did.
+A device token could therefore read every branch of its company: order numbers,
+attendance events, sale ids.
+
+**Why it survived four phases.** The API always filtered in its own `WHERE`, so no
+end-to-end test could see it, and `api_rls` block 5 — which was written to catch
+exactly this — had never had a branch-scoped row to read. It only fired once the
+Phase-5b tests left such rows behind. An assertion that has never had data is not
+evidence.
+
+**Decision.** The policy now requires the company AND (`branch_scope IS NULL` OR
+owner/sys-admin OR overlap with `current_branch_ids()`). Shipped as `0026`, with a
+comment saying why it is a fix rather than a feature.
+
+**Verified.** `api_rls.sql` block 5, now against real out-of-scope rows.
+
+## D-68 · `requireAnyPermission` exists because the matrix is disjoint
+
+**Decision.** A route may gate on *any one* of several permissions. Needed for
+attendance correction: a BRANCH_MANAGER holds `attendance.write_own_branch` without
+`attendance.write_own`, and a CASHIER the reverse, because the two describe different
+powers rather than a ranking. Gating on either alone silently shut one role out (the
+cashier got `PERMISSION_DENIED` before the function could give the specific refusal).
+
+**Why not widen the matrix instead.** That would hand managers a cashier's
+permission and cashiers a manager's — the opposite of what the split expresses. The
+*row-level* rule (whose punch, which day) lives in `fn_correct_attendance`, which is
+where it can see the row.

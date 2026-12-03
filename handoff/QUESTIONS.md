@@ -1,23 +1,170 @@
-<!-- updated: 2026-11-30T18:50:00+02:00 -->
+<!-- updated: 2026-12-03T15:10:00+02:00 -->
 
 # QUESTIONS — open questions for the reviewer
 
-**None.** The one blocking question (auth hashing) was resolved to OPTION A and is
-recorded as **D-47**.
+> **Status after prompt #6.** Q2 is **RESOLVED** (Option C, implemented in `0016`).
+> Q4 is confirmed as squash-merge-only (ADR-002). Q5 is answered below. **Q6 is the
+> only item that needs you**, and it is a GitHub click, not code: the release PR is
+> open and `gh` is not installed here, so the merge cannot be performed from this
+> machine.
 
-## Resolved this session
+---
 
-**Q1 — how to hash a terminal PIN on Workers.**
-The brief asked for argon2id. It cannot run: Workers caps CPU (10 ms free) and the
-only Workers-compatible argon2 binds ~100 ms; worse, `argon2-browser` inspects
-`process.versions.node` before its wasm hook, so under vitest it takes a disk path
-and throws — tests would not exercise the deployed path.
+> **Q6 IS RESOLVED — the PR was merged.** `origin/main` moved from `7144600` to
+> **`0c705b7`**, a squash commit (`release: v0.4.0 — Phase 4 (API worker) (#1)`,
+> single parent). `v0.4.0` was tagged on `main` on 2026-12-03 and `develop` was
+> back-merged; `release/v0.4.0` was deleted locally and on the remote.
+> **Q7 is the new open action:** merge `release/v0.5.0` (Phase 5).
 
-**Chosen: OPTION A.** PBKDF2-SHA256, 100 000 iterations (the Workers ceiling), via
-`crypto.subtle`; bcrypt rows from Phase 2 verify and are rehashed on next login.
-The real control for a 4-digit PIN is the 5-per-15-min lockout plus a per-row salt
-and device binding, not the hash cost.
+## Q7 (BLOCKING — human action) — merge the `v0.5.0` release PR
 
-**Open for a future reviewer:** the lockout is per _phone_. A distributed attacker
-can rotate phones to stay under it. A per-ASN bucket would close that and is
-recorded as a Phase-6 item (D-50), not a Phase-4 one.
+**URL:**
+
+https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.5.0
+
+**Exact steps:**
+
+1. Open the URL and create the PR. Title:
+   `release: v0.5.0 — Phase 5 (Sales, Transfers, Orders)`. Body:
+   `handoff/PR-v0.5.0.md`.
+2. Wait for CI green — `gates`, `smoke`, `security`.
+3. **Squash and merge** (Q4: never a merge commit; ADR-002).
+4. Reply **"PR merged"**.
+
+**What happens next.** The next session runs: `git checkout main && git pull`,
+`git tag -a v0.5.0`, `git push origin v0.5.0`, back-merge `main` into `develop`,
+then delete `release/v0.5.0`. `v0.5.0` is **not** tagged now — a tag must point at
+a commit that exists on `main`.
+
+## Q6 (RESOLVED 2026-12-03) — merge the `v0.4.0` release PR
+
+> **RE-ISSUED 2026-12-03T12:40.** Re-verified again: `git rev-parse origin/main` =
+> **`7144600`** (still `v0.3.0`), so the PR is not merged. `release/v0.4.0` =
+> `701c187` is untouched and `v0.4.0` is **not** tagged. Nothing is lost — the
+> release is one click away, and `develop` has since moved on to Phase 5 Part 2,
+> which ships in a *later* release, not this tag.
+
+**URL:**
+
+```
+https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.4.0
+```
+
+**Exact steps:**
+
+1. Open the URL above and create the PR. Title:
+   `release: v0.4.0 — Phase 4 (API worker)`. Body: `handoff/PR-v0.4.0.md`.
+2. Wait for CI to go green — the three workflows `gates`, `smoke`, `security`.
+3. Choose **Squash and merge** (do not "Create a merge commit" — see Q4).
+4. Reply **"PR merged"** in the next session.
+
+**What happens after you reply.** The next session runs, in this order:
+
+```powershell
+git fetch origin
+git checkout main
+git pull origin main
+# must NOT be 7144600 anymore:
+git rev-parse main
+git tag -a v0.4.0 -m "Phase 4: API worker (256 tests, 91.6% lines)"
+git push origin v0.4.0
+git checkout develop
+git pull origin develop
+git merge origin/main --no-ff -m "chore(release): sync develop with v0.4.0"
+git push origin develop
+git branch -D release/v0.4.0
+git push origin --delete refs/heads/release/v0.4.0
+```
+
+**Nothing in Part A–C or E depends on this.** The tag was deliberately **not**
+created — `v0.4.0` must point at a commit that exists on `main`, and `main` is
+still `7144600` (`v0.3.0`).
+
+---
+
+## Q2 (RESOLVED — Option C) — the inventory ledger is unwritable by `authenticated`
+
+**Question asked.** `inventory_movements` is append-only with no INSERT policy, and
+every ledger-writing trigger is `SECURITY INVOKER`. Under `SET LOCAL ROLE
+authenticated` (D-49) a sale posts its header, the first line fires the ledger
+write, and the transaction dies with `42501`. Options A (INSERT policy), B
+(SECURITY DEFINER triggers) and C (one orchestrator function) each changed a
+security property, so the choice was escalated.
+
+**Answer taken: Option C.** Implemented as migration `0016_security_definer_orchestrators.sql`
+— seven `SECURITY DEFINER` functions (`fn_post_sale`, `fn_cancel_sale`,
+`fn_create_transfer`, `fn_transfer_approve`, `fn_transfer_ship`,
+`fn_transfer_receive`, `fn_transfer_cancel`) plus four scope helpers. Identity
+comes from `auth.jwt()` only, `EXECUTE` is revoked from `PUBLIC` and granted to
+`authenticated`, and the ledger is still written by the Phase-3 triggers running
+as the same owner. Recorded as **D-54**; the role choice is recorded in the same
+entry.
+
+**Proof it is fixed.**
+
+| Claim                                 | Proof                                                                                           |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| a sale posts through the API          | `tests/sales.test.ts > posts a sale and derives the totals in the database`                     |
+| a transfer posts through the API      | `tests/phase5-smoke.test.ts > POST /v1/transfers creates a DRAFT transfer`                      |
+| the ledger stays unwritable           | `api_rls.sql` ASSERT 11 — direct `INSERT INTO inventory_movements` as `authenticated` → `42501` |
+| scope is enforced inside the function | `api_rls.sql` ASSERT 9 — cross-branch and cross-company both raise `SCOPE_VIOLATION`            |
+| grants are locked down                | `api_rls.sql` ASSERT 13 / 14 — no `PUBLIC`, `authenticated` present, on all six                 |
+| cancel restores exactly once          | `api_rls.sql` ASSERT 10 — stock returns by the sold qty, a second cancel is `ALREADY_CANCELLED` |
+| the device path posts too             | `tests/sync.test.ts > sync push — sales and transfers (Phase 5)` (6 cases)                      |
+
+**Second blocker found while unblocking Q2 (now fixed and recorded):** both
+orchestrators wrote the raw `user_id` claim into a column that is a foreign key to
+`users`. A **device** token's `user_id` is a `devices.id`, so every sync sale/transfer
+failed with a foreign-key error — as a 500. Fixed in D-57: the claim is resolved to a
+user **or** a device inside the tenant, and the person-shaped column is left NULL for
+a device. Proof: `tests/sync.test.ts > applies a pushed sale` and
+`> applies a pushed transfer`.
+
+**Third defect (D-55):** the first `fn_post_sale` allocated the invoice number
+_before_ validating the sale, and the sequence is not rollback-safe, so each rejected
+sale burned a number and the retry collided on `sales_invoice_number_uq`. Proof that
+the reorder works: the same six sync cases, red before the change, green after.
+
+---
+
+## Q1 (resolved) — auth hashing
+
+Argon2id cannot run on Workers (10 ms CPU cap; the WASM package diverges under
+Node/vitest). **Option A chosen:** PBKDF2-SHA256 100k via WebCrypto, bcrypt rows
+verify and rehash on login. Recorded as D-47.
+
+## Q3 (non-blocking) — enable branch protection
+
+`docs/GIT-PROTECTION.md` describes the settings; they need a repository admin to
+apply them. Until then a direct push to `main` bypasses the PR gate that ADR-002
+depends on.
+
+## Q4 (ANSWERED) — squash-merge-only
+
+`develop` contains two commits from an aborted session (`7ba3d61`, `9a59138`)
+preserved deliberately for forensic reference. A squash-merge keeps `main` at one
+commit per release and guarantees they never reach it, so **the release PR must be
+squash-merged**, never merge-committed. This is ADR-002 and it is a standing rule,
+not an open question.
+
+## Q5 (ANSWERED) — branch cleanup, bucket 2 unverifiable without `gh`
+
+`gh` is not installed, so a branch that was **squash**-merged looks _unmerged_ to
+git and cannot be detected locally. The cleanup therefore failed closed: only
+branches provably redundant were removed, and every ambiguous branch was kept and
+listed in `handoff/BRANCH-CLEANUP.md`.
+
+**Unique-work branches that remain and were deliberately not deleted:**
+
+| Branch                                                | Why it stays                                                            |
+| ----------------------------------------------------- | ----------------------------------------------------------------------- |
+| `main-broken-archive` (+ remote)                      | the only record of the two commits that broke `main`; forensic evidence |
+| `phase4-wip-safety-20261130-085534` (+ tag, + remote) | the dead session's state; the FORENSIC report cites it commit by commit |
+| `archive/phase4-clean-wip-2026-11-30`                 | permanent archive of the Phase-4 rebuild                                |
+| `release/v0.4.0`                                      | active until Q6 is merged                                               |
+
+One branch was deleted: `origin/phase4-clean`, byte-identical to
+`archive/phase4-clean-wip-2026-11-30` (`e264254`), so no history was lost.
+
+**After Q6 merges**, `release/v0.4.0` becomes deletable (the D.4 command block
+above).

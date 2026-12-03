@@ -1,13 +1,14 @@
 import { describe, expect, it, beforeAll } from "vitest";
 import { call, loadFixtures, resetAll, tokenFor } from "./harness";
-import { resetLoginLimits } from "../src/auth/brute-force";
+import { resetLoginLimitsKv } from "../src/auth/brute-force";
 import { verifyAccessToken } from "../src/auth/tokens";
-import { TEST_ENV } from "./setup";
+import { TEST_ENV, testKV } from "./setup";
 
 beforeAll(async () => {
   await resetAll();
   await loadFixtures();
-  resetLoginLimits();
+  // KV-backed counters (per-IP, per-phone) survive a plain in-memory reset.
+  await resetLoginLimitsKv(testKV);
 });
 
 describe("POST /v1/auth/login", () => {
@@ -45,9 +46,7 @@ describe("POST /v1/auth/login", () => {
   });
 
   it("rejects a wrong PIN with 401 and a generic message", async () => {
-    const f = await loadFixtures();
-    resetLoginLimits();
-    const res = await call("POST", "/v1/auth/login", {
+    const f = await loadFixtures(); resetLoginLimitsKv(testKV);    const res = await call("POST", "/v1/auth/login", {
       body: { phone: f.users.SYS_ADMIN.phone, pin: "9999" },
     });
     expect(res.status).toBe(401);
@@ -55,9 +54,7 @@ describe("POST /v1/auth/login", () => {
     expect(body.detail).toBe("Invalid phone or PIN.");
   });
 
-  it("returns the same message for an unknown phone (no enumeration)", async () => {
-    resetLoginLimits();
-    const res = await call("POST", "/v1/auth/login", {
+  it("returns the same message for an unknown phone (no enumeration)", async () => { resetLoginLimitsKv(testKV);    const res = await call("POST", "/v1/auth/login", {
       body: { phone: "+201999999999", pin: "1234" },
     });
     expect(res.status).toBe(401);
@@ -66,9 +63,7 @@ describe("POST /v1/auth/login", () => {
   });
 
   it("locks the account after five failures with 429 and retry_after", async () => {
-    const f = await loadFixtures();
-    resetLoginLimits();
-    const phone = f.users.ACCOUNTANT.phone;
+    const f = await loadFixtures(); resetLoginLimitsKv(testKV);    const phone = f.users.ACCOUNTANT.phone;
 
     for (let attempt = 0; attempt < 5; attempt += 1) {
       await call("POST", "/v1/auth/login", { body: { phone, pin: "0000" } });
@@ -83,16 +78,12 @@ describe("POST /v1/auth/login", () => {
     const correct = await call("POST", "/v1/auth/login", {
       body: { phone, pin: f.users.ACCOUNTANT.pin },
     });
-    expect(correct.status).toBe(429);
-    resetLoginLimits();
-  });
+    expect(correct.status).toBe(429); resetLoginLimitsKv(testKV);  });
 });
 
 describe("refresh & logout", () => {
   it("rotates the refresh token and revokes the old one", async () => {
-    const f = await loadFixtures();
-    resetLoginLimits();
-    const login = await call("POST", "/v1/auth/login", {
+    const f = await loadFixtures(); resetLoginLimitsKv(testKV);    const login = await call("POST", "/v1/auth/login", {
       body: { phone: f.users.CASHIER.phone, pin: f.users.CASHIER.pin },
     });
     const first = (await login.json()) as { refresh_token: string };
@@ -119,9 +110,7 @@ describe("refresh & logout", () => {
   });
 
   it("logout revokes every live session for the user", async () => {
-    const f = await loadFixtures();
-    resetLoginLimits();
-    const login = await call("POST", "/v1/auth/login", {
+    const f = await loadFixtures(); resetLoginLimitsKv(testKV);    const login = await call("POST", "/v1/auth/login", {
       body: { phone: f.users.CASHIER.phone, pin: f.users.CASHIER.pin },
     });
     const { refresh_token, access_token } = (await login.json()) as {

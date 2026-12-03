@@ -82,18 +82,36 @@ export async function effectiveRoles(
 }
 
 export function requirePermission(permission: Permission): MiddlewareHandler<AppEnv> {
+  return requireAnyPermission([permission]);
+}
+
+/**
+ * Admit a role holding ANY one of `permissions`.
+ *
+ * Needed where the matrix is deliberately disjoint across roles: a BRANCH_MANAGER
+ * holds `attendance.write_own_branch` without `attendance.write_own`, and a CASHIER
+ * the reverse, because the two describe different powers rather than a ranking.
+ * Gating such a route on one of them would silently shut the other role out; the
+ * specific rule (whose row, which day) is then decided by the service/function.
+ *
+ * `missing` names the full set so a 403 still says what was required.
+ */
+export function requireAnyPermission(
+  permissions: readonly Permission[],
+): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const claims = c.get("claims");
     if (!claims) throw Errors.unauthorized();
 
     const roles = (await loadRoles(c)) as Role[];
-    if (!hasAnyPermission(roles, permission)) {
-      // 403 with the machine-readable code, and the missing permission named
+    if (!permissions.some((p) => hasAnyPermission(roles, p))) {
+      // 403 with the machine-readable code, and the required permission(s) named
       // twice on purpose: `missing` for programmatic use, `errors[0]` for a
       // client that only renders problem `errors`.
-      throw Errors.forbidden(`Missing permission: ${permission}`, "PERMISSION_DENIED", {
-        missing: permission,
-        errors: [{ path: "permission", message: permission }],
+      const label = permissions.join(" | ");
+      throw Errors.forbidden(`Missing permission: ${label}`, "PERMISSION_DENIED", {
+        missing: label,
+        errors: [{ path: "permission", message: label }],
       });
     }
 

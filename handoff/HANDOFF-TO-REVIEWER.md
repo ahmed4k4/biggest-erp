@@ -1,48 +1,41 @@
-<!-- updated: 2026-12-03T12:35:00+02:00 -->
+<!-- updated: 2026-12-03T15:55:00+02:00 -->
 
-# HANDOFF TO REVIEWER — Phase 5, Parts 1 and 2
+# HANDOFF TO REVIEWER — Phase 6
 
-**Status: Phase 5 is complete on `develop` — Part 1 (sales, transfers) and Part 2
-(cashbox close, attendance corrections, online orders). Phase 4 is tagged
-`phase4-done` and its release branch `release/v0.4.0` is still unmerged: the merge is
-a human click (QUESTIONS Q6), not code.**
+**Status: Phase 6 is complete on `develop`. `v0.4.0` was released this session
+(`main` = `0c705b7`). `release/v0.5.0` is cut and awaiting a human squash-merge —
+QUESTIONS Q7.**
 
 ---
 
 ## 1. State
 
-| Field             | Value                                                                                     |
-| ----------------- | ----------------------------------------------------------------------------------------- |
-| phase             | 5 Part 1 + Part 2: **COMPLETE**                                                           |
-| branch            | `develop` `3bcc8dc` · `main` = `7144600`, tag `v0.3.0`, untouched                         |
-| last completed    | D — handoff refresh + zips                                                                |
-| next item         | Prompt #8 — Phase 6                                                                       |
-| blocked_by        | nothing on the code path; the release merge awaits a human                                |
-| safe_to_resume_at | `services/api/src/services/` → then migration `0027`. Migrations end at `0026`.           |
-| tag               | `phase4-done`; `v0.4.0` **not** created (PR unmerged)                                     |
+| Field             | Value                                                                         |
+| ----------------- | ----------------------------------------------------------------------------- |
+| phase             | 6 — returns / cashbox report / pickup / security debt: **COMPLETE**            |
+| branch            | `develop` `697cfa7` · `main` = `0c705b7` = tag **`v0.4.0`**                    |
+| last completed    | C — handoff refresh + zips                                                    |
+| next item         | Prompt #9 — Phase 7 (The Storefront)                                          |
+| blocked_by        | nothing on the code path; the `v0.5.0` merge awaits a human                   |
+| safe_to_resume_at | `services/api/src/services/` → then migration `0033`. Migrations end at `0032`. |
+| tag               | `v0.4.0` on `main`; `v0.5.0` **not** created (PR unmerged)                     |
 
 **Verified right now:** typecheck 10/10 · lint 10/10 · build 2/2 · test:core 150 ·
-test:db **109/109** · test:api **361** (24 files, 91.82% lines) · `wrangler dev`
-boots, `GET /health` 200.
+test:db **114/114** · test:api **405** (28 files, 91.84% lines) · `wrangler dev`
+boots, `GET /health` 200 · **`withSystem` call sites = 1**.
 
-### What Part 2 contains
+### What Phase 6 contains
 
-Three write features, each behind a `SECURITY DEFINER` orchestrator, plus one
-security fix:
+Four write features and the security debt the brief asked for:
 
-- **Cashbox close** (`0022`) — promotes Phase-3's hard "zero difference" rule to the
-  `cashbox.close_requires_zero_diff` policy. The arithmetic stays where it was,
-  in `fn_cashbox_expected_balance` (invariant 14).
-- **Attendance correction** (`0023`) — a correction is a NEW row (invariant 10); the
-  original is never touched. Adds the authorisation Phase 3 could not express.
-- **Online orders** (`0024`, `0025`) — reservation at PENDING, ledger movement at
-  DELIVERED, exactly once; and a public storefront whose tenant comes from a hashed
-  token, never from the request body.
-- **Security fix** (`0026`) — see §5, item E.
-
-Migrations resume at `0022`, not `0017`: `0017`–`0021` are already journaled rows
-from the abandoned Phase-4 session, and the runner skips by filename. The gap is
-deliberate and documented in `0022`'s header.
+- **Returns** (`0027`) — the first write path with no Phase-3 guards at all, so the
+  rules live in the function and nowhere else (D-69).
+- **Cashbox report** (`0028`) — one JSON document instead of an N+1.
+- **Store pickup** (`0029`) — `PICKED_UP` is a distinct terminal state; stock
+  converts exactly once, as for delivery.
+- **`withSystem` 3 → 1** (`0030`–`0032`) — attendance, refresh and login lookups are
+  now `SECURITY DEFINER` functions (D-71).
+- **Per-ASN login limit** — 50 failures per network per 15 min, additive (D-73).
 
 ## 2. Safety branches and recovery
 
@@ -84,9 +77,9 @@ schema comment.
 | `pnpm lint`                       | ✅ 10/10, 0 warnings                                    |
 | `pnpm build`                      | ✅ 2/2                                                  |
 | `pnpm test:core`                  | ✅ 150 passed                                           |
-| `pnpm test:db`                    | ✅ **109/109** (89 + **20** `api_rls`)                  |
-| `pnpm --filter @biggest/api test` | ✅ **361 passed, 24 files**                             |
-| same with `--coverage`            | ✅ **91.82% lines / 81.1% branches / 95.4% functions**  |
+| `pnpm test:db`                    | ✅ **114/114** (89 + **25** `api_rls`)                  |
+| `pnpm --filter @biggest/api test` | ✅ **405 passed, 28 files**                             |
+| same with `--coverage`            | ✅ **91.84% lines / 81.56% branches / 95.6% functions** |
 | `wrangler dev` + `GET /health`    | ✅ boots clean, returns 200 `{status:"ok"}`             |
 | `node scripts/check-bom.mjs`      | ✅ clean; hook verified by an actually-rejected commit  |
 | `node scripts/verify-zip.ps1`     | ✅ 0 secret leaks                                       |
@@ -97,84 +90,66 @@ Per-suite counts and what each suite proves: `handoff/TESTS.md`.
 
 | Check                                        | Result                                                                                                                                                                                                                |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A. `withSystem` call sites                   | **4** (login, refresh-token, device-by-hash, and the storefront resolver) — see D-66. Each is pre-tenant: it runs before any business row is touched, and the tenant is established from a hashed token or a stored hash, never from a request field. The orchestrators are _not_ a fifth: they keep the caller's `authenticated` role and the Phase-3 triggers run as their owner |
+| A. `withSystem` call sites                   | **1** (the storefront token resolver). Login, refresh and attendance lookups are now `SECURITY DEFINER` functions (`0030`–`0032`). A test fails if the count rises above 2. |
 | B. `claims.app_metadata.roles` in middleware | none as a sole authority — the only use is one half of an intersection with a fresh `user_roles` read                                                                                                                 |
 | C. Routes without `requireAuth`              | **2 of 31** — `POST /v1/auth/login`, `POST /v1/auth/refresh`, both public by design                                                                                                                                   |
 | D. `company_id`/`branch_id` from input       | none — no schema accepts either; the orchestrators read them from `auth.jwt()` and re-check every id parameter                                                                                                        |
-| E. `SECURITY DEFINER` functions              | **12 + 6 helpers** across `0016`, `0022`–`0025`; all owner `postgres`, all `SET search_path`, `proacl` carries no `PUBLIC` grant. `api_rls` blocks 12–14 and 20 assert this. |
-| F. Ledger writability                        | `api_rls.sql` ASSERT 11: a direct `INSERT INTO inventory_movements` as `authenticated` still raises `42501` — and delivery (the only Phase-5b path that writes the ledger) goes through a definer function |
+| E. `SECURITY DEFINER` functions              | **16 + 8 helpers** across `0016`, `0022`–`0032`; all owner `postgres`, all `SET search_path`, `proacl` carries no `PUBLIC` grant. `api_rls` blocks 12–14, 20 and 25 assert this. |
+| F. Ledger writability                        | `api_rls.sql` ASSERT 11: a direct `INSERT INTO inventory_movements` as `authenticated` still raises `42501` — and every Phase-5/6 path that writes it (sale, transfer, order delivery/pickup, return) goes through a definer function |
 | G. Public storefront tenant                  | resolved from a hashed token into a transaction-local GUC; a `company_id` in the body can only cause `SCOPE_VIOLATION` (D-66, `api_rls` block 17)                                     |
-| H. **`change_log` branch isolation**         | **was broken** — the policy checked only the company. Fixed in `0026`; `api_rls` block 5 now reads real out-of-scope rows (D-67)                                                |
+| H. `change_log` branch isolation             | fixed in `0026`; `api_rls` block 5 reads real out-of-scope rows (D-67)                                                                                                                |
+| I. **Sync batch isolation**                  | **was broken** — one domain raise failed the whole push with a 400. Each entry now reports `REJECTED` in place (D-72)                                                                 |
 
-## 6. Git log (`origin/main..develop`, 39 commits)
+## 6. Git log (`origin/main..develop`, 42 commits)
 
 ```
+697cfa7 phase6: returns, cashbox report, store pickup, and the withSystem debt
+4190e91 chore(release): sync develop with v0.4.0
+91ddb03 phase5(docs): Phase 5 Part 2 handoff, D-66..D-68, and test isolation
 3bcc8dc phase5(online-orders): lifecycle orchestrators, storefront token, change_log fix
 b25a80f phase5(attendance): correct a punch through fn_correct_attendance (0023)
 04f8662 phase5(cashbox): close a till through fn_close_cashbox (0022)
 e492a93 phase5(docs): renumber Phase-5 decisions to D-60..D-65 (global uniqueness)
-b60a235 phase5(docs): re-issue Q6 reminder (PR unmerged)
-8f58845 phase5(docs): add the RESUME_POINT block and reconcile the log hashes
-625bee7 phase5(tests): per-IP login limit cases (4) — 313 API tests
-7c686ce phase5(tests): drop the unused fixture variable (lint 10/10)
-4c3e6f6 phase5(security): SECURITY DEFINER orchestrators (0016) + 14 api_rls assertions + 44 sales/transfers tests
-c143493 chore(git): prune merged/abandoned branches (fail-closed)
-… (Phase-4 history — see handoff/GIT-LOG.md for all 39 entries)
+… (see handoff/GIT-LOG.md for all 42 entries)
 ```
 
 > `7ba3d61` and `9a59138` — the dead session's two commits — are still in `develop`
 > for forensic reference. ADR-002's squash-merge is what keeps them off `main`.
 
+`services/api/src` — 47 files: app/env/index, `db/client`, `lib/`, `auth/`, `rbac/`,
+`middleware/`, `routes/` (sync, grants, devices, catalog, branches, customers,
+settings, sales, cashbox, attendance, onlineOrders, **returns**),
+`services/` (sales, transfers, cashbox, attendance, onlineOrders, **returns**), `schemas/`.
+
+`services/api/tests` — **28 test files, 405 tests**. `supabase/tests` — 5 SQL suites,
+`api_rls.sql` now **25 assertions**. `packages/db/drizzle` — 27 files, the last being
+`0032_login_lookup.sql`.
+
 ## 7. Inventory
 
-`services/api/src` — 40 files: app/env/index, `db/client` (`withRole`/`withSystem`), `lib/`
-(errors, logger, db-errors), `auth/` (routes, middleware, pin, tokens, users,
-brute-force), `rbac/`, `middleware/` (errors, idempotency, logging, rate-limit,
-request-id, validation), `routes/` (sync, grants, devices, catalog, branches,
-customers, settings, sales, **cashbox**, **attendance**, **onlineOrders**),
-`services/` (sales, transfers, **cashbox**, **attendance**, **onlineOrders**),
-`schemas/` (phase5).
+Non-blocking: Q3 (branch protection — needs a repo admin).
 
-`services/api/tests` — **24 test files, 361 tests**. `supabase/tests` — 5 SQL suites,
-`api_rls.sql` now **20 assertions**. `packages/db/drizzle` — 21 files, the last being
-`0026_change_log_branch_scope_policy.sql`.
 
-## 8. Decisions (Phase 5 additions in bold)
+## 8. Decisions
 
-- D-44 — no `0012`; the first Phase-4 migration is `0013`.
-- D-45 — API tests at `services/api/tests/`, SQL at `supabase/tests/`.
-- D-46 — BOM prevention by `.gitattributes` + pre-commit hook + `strip-bom.mjs`.
-- D-47 — PIN hashing is PBKDF2-SHA256 100k via WebCrypto; bcrypt verifies and rehashes.
-- D-48 — RBAC roles come from the database, intersected with the token's.
-- D-49 — `withSystem` limited to 3 audited pre-tenant sites.
-- D-50 — login lockout: 5 per phone per 15 minutes.
-- D-51 — sync batch > 100 → `413 BATCH_TOO_LARGE`.
-- D-52 — RFC 7807 everywhere, SQLSTATE mapped once.
-- D-53 — `X-Idempotency-Key` mandatory on writes.
-- **D-60** — Q2 = Option C: one `SECURITY DEFINER` orchestrator per write path; identity from the JWT, `EXECUTE` to `authenticated` only. *(`D-54` before the renumbering.)*
-- **D-61** — validate before allocating the invoice number (`next_invoice_seq` is not rollback-safe). *(`D-55`.)*
-- **D-62** — per-IP login limit (5 / IP / 15 min), additive to the per-phone lockout. *(`D-56`.)*
-- **D-63** — a device token is not a person: `cashier_id` / `requested_by` are NULL for it, after the claim is proven to be a user _or_ a device in the tenant. *(`D-57`.)*
-- **D-64** — unique device label per test run; KV resets between cases. *(`D-58`.)*
-- **D-65** — `api_rls.sql` asserts scope, grants and ledger lockdown together (8 → 14 blocks). *(`D-59`.)*
-- **D-66** — the public storefront resolves its tenant from a hashed token into a transaction-local GUC, never from the request body; the 4th `withSystem` site.
-- **D-67** — **security fix:** `change_log_select` now honours `branch_scope`, not just the company; a device could previously read every branch of its company.
-- **D-68** — `requireAnyPermission`, because the RBAC matrix is disjoint (a manager holds `write_own_branch` without `write_own`; a cashier the reverse).
+**Phase 6 additions (see `handoff/DECISIONS.md` for the full text):**
 
-_The Phase-5 decisions were D-54..D-59 and were renumbered to D-60..D-65 on
-2026-12-03 so the numbering is globally unique; D-54/D-55 in the Phase-4 section are
-git-flow and migration-0014 and are cited that way in ADR-001/ADR-002. The old
-numbers are shown struck beside each entry above._
+- **D-69** — returns own their rules, because `return_documents` has no Phase-3 guards.
+- **D-70** — the cashbox report is one document; counts derive from its breakdown array.
+- **D-71** — `withSystem` down to 1 call site; a test fails if it rises above 2.
+- **D-72** — a domain raise must not fail the whole sync batch.
+- **D-73** — per-ASN login limit is additive, and inert without the Cloudflare header.
+
+**Earlier phases** — D-44 … D-68, as recorded in `handoff/DECISIONS.md`.
 
 ## 9. Open questions
 
-**Q6 is the only open action, and it is not code:** the `release/v0.4.0` PR must be
-squash-merged by a human, because `gh` is not installed on this machine. Until then
-`v0.4.0` is **not** tagged and `release/v0.4.0` is **not** deleted — a tag must point
-at a commit that exists on `main`.
+**Q7 is the only open action, and it is not code:** `release/v0.5.0` must be
+squash-merged by a human (`gh` is not installed here). Until then `v0.5.0` is **not**
+tagged — a tag must point at a commit that exists on `main`.
 
-Non-blocking: Q3 (enable branch protection — needs a repo admin). Q2, Q4 and Q5 are
-answered in `handoff/QUESTIONS.md`.
+**Q6 is resolved**: `v0.4.0` was released this session (squash commit `0c705b7`).
+Non-blocking: Q3 (branch protection — needs a repo admin).
 
 ## 10. Three-critic results
 
@@ -204,6 +179,8 @@ answered in `handoff/QUESTIONS.md`.
 | Is a completed order's stock deducted exactly once?           | `online-orders.test.ts > converts the reservation into exactly ONE ledger movement on delivery` — the ledger is counted after a replayed `deliver`.                            |
 | Does attendance correction edit history?                       | No — the original row is `md5(row_to_json(...))`-hashed before and after, and the count must rise by exactly one (test + ASSERT 16).                                          |
 | Does a concurrent close produce two closes?                   | No — the row lock makes the loser replay: `cashbox-close.test.ts > serialises two concurrent closes`.                                                                          |
+| Can a return exceed what was sold?                            | No — checked per line under `FOR UPDATE` on the sale; `returns.test.ts > serialises two concurrent partial returns` and `api_rls` block 21.                                      |
+| Is pickup stock moved exactly once?                           | `store-pickup.test.ts > refuses a second pickup — a replay, not a second deduction` — the ledger is counted after a replay and is still one row.                                  |
 
 **C — Architecture.**
 
@@ -218,7 +195,9 @@ answered in `handoff/QUESTIONS.md`.
 
 ## 11. Next item
 
-Phase 6 — returns flow, cashbox reporting and store pickup. Use the D-60 pattern:
-one `SECURITY DEFINER` orchestrator per write path in a new migration (from `0027`),
-one `api_rls` assertion block per orchestrator, and the direct route and the sync
-push calling the same service.
+Phase 7 — The Storefront. Use the D-60/D-69 patterns: one `SECURITY DEFINER`
+orchestrator per write path in a new migration (from `0033`), one `api_rls`
+assertion block per orchestrator, and the direct route and the sync push calling
+the same service. The public path already has a workable shape — `storefront_tokens`
+and the GUC in `fn_create_online_order` (D-66) — which Phase 7 should extend rather
+than duplicate.

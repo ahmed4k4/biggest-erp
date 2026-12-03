@@ -1,11 +1,11 @@
 # BIGGEST ERP
 
-> ⚠️ **Internal snapshot — contains unreleased Phase-5 code. Not for deployment.**
+> ⚠️ **Internal snapshot — contains unreleased Phase-6 code. Not for deployment.**
 >
-> This tree is `develop` at the end of Phase 5 (cashbox close, attendance
-> corrections, online orders). The only deployable release is **`v0.3.0`**; the
-> `v0.4.0` release PR (`release/v0.4.0`) is still awaiting a human squash-merge.
-> See `handoff/STATE.md` and `handoff/QUESTIONS.md` Q6.
+> This tree is `develop` at the end of Phase 6 (returns, cashbox report, store
+> pickup, security debt). The only deployable release is **`v0.4.0`**; the `v0.5.0`
+> release PR (`release/v0.5.0`) is still awaiting a human squash-merge.
+> See `handoff/STATE.md` and `handoff/QUESTIONS.md` Q7.
 
 [![CI](https://github.com/ahmed4k4/biggest-erp/actions/workflows/ci.yml/badge.svg)](https://github.com/ahmed4k4/biggest-erp/actions/workflows/ci.yml)
 

@@ -1,19 +1,30 @@
-<!-- updated: 2026-12-03T12:20:00+02:00 -->
+<!-- updated: 2026-12-03T15:55:00+02:00 -->
 
 # TESTS — last run of every gate
 
-## Final (Phase 5 Part 2 complete)
+## Final (Phase 6 complete)
 
 | Gate      | Command                           | Result                                                  | Timestamp              |
 | --------- | --------------------------------- | ------------------------------------------------------- | ---------------------- |
-| typecheck | `pnpm typecheck`                  | ✅ 10/10, 0 errors                                      | 2026-12-03T12:05+02:00 |
-| lint      | `pnpm lint`                       | ✅ 10/10, 0 warnings                                    | 2026-12-03T12:14+02:00 |
-| build     | `pnpm build`                      | ✅ 2/2                                                  | 2026-12-03T12:13+02:00 |
-| test:core | `pnpm test:core`                  | ✅ 150 passed                                           | 2026-12-03T12:13+02:00 |
-| test:db   | `pnpm test:db`                    | ✅ **109/109** (89 + **20** api_rls)                    | 2026-12-03T12:02+02:00 |
-| test:api  | `pnpm --filter @biggest/api test` | ✅ **361 passed, 24 files**                             | 2026-12-03T12:12+02:00 |
-| coverage  | same with `--coverage`            | ✅ **91.82% lines · 81.1% branches · 95.4% functions**  | 2026-12-03T12:12+02:00 |
-| api:dev   | `wrangler dev` + `GET /health`    | ✅ boots, 200 `{status:"ok"}`                           | 2026-12-03T11:40+02:00 |
+| typecheck | `pnpm typecheck`                  | ✅ 10/10, 0 errors                                      | 2026-12-03T15:30+02:00 |
+| lint      | `pnpm lint`                       | ✅ 10/10, 0 warnings                                    | 2026-12-03T15:30+02:00 |
+| build     | `pnpm build`                      | ✅ 2/2                                                  | 2026-12-03T15:31+02:00 |
+| test:core | `pnpm test:core`                  | ✅ 150 passed                                           | 2026-12-03T15:31+02:00 |
+| test:db   | `pnpm test:db`                    | ✅ **114/114** (89 + **25** api_rls)                    | 2026-12-03T15:22+02:00 |
+| test:api  | `pnpm --filter @biggest/api test` | ✅ **405 passed, 28 files**                             | 2026-12-03T15:28+02:00 |
+| coverage  | same with `--coverage`            | ✅ **91.84% lines · 81.56% branches · 95.6% functions** | 2026-12-03T15:28+02:00 |
+| api:dev   | `wrangler dev` + `GET /health`    | ✅ boots, 200 `{status:"ok"}`                           | 2026-12-03T15:35+02:00 |
+
+## Phase 6 — the 44 new tests
+
+| Suite                         | Cases | Proves                                                                                                                                                       |
+| ----------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `returns.test.ts`             | 16    | full + partial return, over-return refused, window enforced, cancelled-sale refused, foreign branch refused, idempotent, **concurrent partial returns serialise**, unknown line, list/read |
+| `cashbox-report.test.ts`      | 7     | per-kind aggregation, invariant-14 total, empty session, closed figures, cross-branch refused, ACCOUNTANT allowed, CASHIER refused                          |
+| `store-pickup.test.ts`        | 11    | PICKUP create + default DELIVERY, missing/foreign branch refused, CONFIRMED→PICKED_UP, **one ledger row**, reservation to zero, replay, illegal transitions, delivery unaffected |
+| `attendance-refactor.test.ts` | 6     | punch via `fn_record_attendance`, foreign employee refused, idempotent, bad kind `REJECTED`, user token cannot push, **withSystem ≤ 2**                       |
+| `login-ratelimit.test.ts` (+4) | 4    | 50 failures per ASN → 429 across many addresses, no leak to another network, no header = no bucket, three limits additive                                      |
+| `api_rls.sql` blocks 21–25    | 5     | return scope + stock restore, pickup scope, attendance device/tenant validation, 4/4 new functions definer-only                                             |
 
 Every count above was produced by the command in the same row, in this session.
 The coverage figure is over `services/api/src` (v8 provider, thresholds

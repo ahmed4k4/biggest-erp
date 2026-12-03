@@ -1209,3 +1209,84 @@ cashier got `PERMISSION_DENIED` before the function could give the specific refu
 permission and cashiers a manager's — the opposite of what the split expresses. The
 *row-level* rule (whose punch, which day) lives in `fn_correct_attendance`, which is
 where it can see the row.
+
+---
+
+## D-69 · Returns own their rules, because no Phase-3 guard exists
+
+**Decision.** `fn_process_return` (0027) implements the whole return contract: the
+window, the per-line over-return check, branch scope, stock restoration and the
+refund total. Unlike sales, transfers and orders — where Phase-3 triggers own the
+arithmetic and the orchestrator only authorises and delegates — `return_documents`
+and `return_lines` have **no guards at all** (only `updated_at` and change_log).
+
+**Consequences.** This is the one write path where a bug is not caught by a second
+layer, so it carries the heaviest test file (16 cases) and the assertions are the
+proof, not a smoke test. Over-return is checked under `FOR UPDATE` on the sale, so
+two concurrent partial returns cannot each see the full remaining quantity.
+
+**Rejected.** Adding Phase-3-style triggers for returns would be a schema change to
+a frozen table and would not help: the rules need the caller's scope, which a trigger
+cannot see.
+
+## D-70 · The cashbox report is one document, and the counts come from the breakdown
+
+**Decision.** `fn_cashbox_report` returns the whole till summary as one JSON object.
+The per-kind `sales_count` / `returns_count` / `expenses_count` fields are read
+**out of the breakdown array**, not computed separately.
+
+**Why.** The first implementation used `v_by_kind ->> 'EXPENSE'` on an object built
+with `jsonb_object_agg`. The `-` operator with an object on both sides *merges*
+rather than extracts, so `expenses_count` returned the summed amount (75) instead of
+the count (2). Deriving every field from one array means the numbers cannot disagree
+with the table the UI renders.
+
+**Second fix in the same function.** An ACCOUNTANT has an empty `branch_ids` by
+design (D-48) and holds `cashbox.read` company-wide. A branch-only check refused the
+one role whose job is reconciling every till, so the rule is now per role:
+accountants/admins are company-wide, a branch manager must be in scope.
+
+## D-71 · `withSystem` down to one call site
+
+**Decision.** Login, refresh-token and attendance lookups moved into
+`SECURITY DEFINER` functions (`0030`–`0032`). The single remaining `withSystem` call
+is the storefront token resolver (D-66), which genuinely has no identity to work
+with.
+
+**Why the brief's "2" became "1".** The brief expected the attendance site to be
+removed and assumed login and refresh would remain. Both are the same shape — a
+pre-tenant lookup whose input is a hash or a phone — and both are now functions, so
+removing them was strictly better than leaving them. Recorded as an improvement
+rather than silently meeting the number.
+
+**Guard.** `attendance-refactor.test.ts` walks `services/api/src` and fails if the
+call-site count rises above 2, so a future owner-role write cannot be added quietly.
+
+## D-72 · A domain raise must not fail the whole sync batch
+
+**Decision.** The sync push loop now wraps each entry in `try/catch` and reports a
+raise as `REJECTED` in place.
+
+**The bug.** The comment said "one transaction per entry: a rejected row cannot
+poison its neighbours", but there was no `catch`. Every raise from a function —
+`ATTENDANCE_KIND_INVALID`, `ATTENDANCE_USER_OUT_OF_SCOPE`, the Phase-3 double-IN
+guard — escaped the loop and failed the entire push with a 400. One malformed
+attendance entry took down every good entry beside it, which is the opposite of what
+the endpoint documents and of what an offline device needs.
+
+**Why it survived.** Sales and transfers already had their own `try/catch` above the
+loop; only the `customers`/`attendance` branch was unguarded, and no test had ever
+pushed a *bad* attendance entry alongside a good one.
+
+## D-73 · Per-ASN login limit is additive, and absent without Cloudflare
+
+**Decision.** A third bucket keyed on `CF-Connecting-ASN`, 50 failures per 15
+minutes. It is checked *alongside* per-IP and per-phone — all three must pass.
+
+**Why 50 and not 5.** One address is a person or a terminal; one ASN is a carrier
+with thousands of subscribers. The bucket exists for the attack neither of the others
+can see: a proxy pool rotating both address and phone inside one provider.
+
+**No header, no bucket.** A request without `CF-Connecting-ASN` (local development,
+a non-Cloudflare proxy) is not throttled by this rule, rather than every such request
+sharing one bucket keyed on the empty string.

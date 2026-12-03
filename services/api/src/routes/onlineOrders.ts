@@ -5,6 +5,7 @@ import { validationHook } from "../middleware/validation";
 import type { AppEnv } from "../types";
 import { requireAuth } from "../auth/middleware";
 import { requirePermission } from "../rbac/middleware";
+import { requireAnyPermission } from "../rbac/middleware";
 import { limitWrite } from "../middleware/rate-limit";
 import { Errors } from "../lib/errors";
 import {
@@ -47,6 +48,10 @@ const CreateBody = z.object({
    * the storefront token (or the staff JWT); this field never selects one.
    */
   company_id: z.string().uuid().optional(),
+  /** Phase 6: how the customer gets the goods. Defaults to DELIVERY. */
+  fulfillment_type: z.enum(["DELIVERY", "PICKUP"]).optional(),
+  /** Required when `fulfillment_type` is PICKUP; the branch is checked against scope. */
+  pickup_branch_id: z.string().uuid().nullish(),
 });
 
 const IdempotencyHeader = z.object({
@@ -155,6 +160,19 @@ onlineOrderRoutes.post(
     const claims = c.get("claims");
     const { id } = c.req.valid("param");
     return c.json(await transitionOrder(c.env, claims, id, "deliver"), 200);
+  },
+);
+
+/** Phase 6: the customer collects. CONFIRMED -> PICKED_UP, stock moved once. */
+onlineOrderRoutes.post(
+  "/:id/pickup",
+  requireAuth,
+  requireAnyPermission(["orders.write", "sales.write"]),
+  zValidator("param", OrderIdParam, validationHook),
+  async (c) => {
+    const claims = c.get("claims");
+    const { id } = c.req.valid("param");
+    return c.json(await transitionOrder(c.env, claims, id, "pickup"), 200);
   },
 );
 

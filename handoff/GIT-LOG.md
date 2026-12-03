@@ -1,14 +1,15 @@
-<!-- updated: 2026-12-03T12:30:00+02:00 -->
+<!-- updated: 2026-12-03T15:55:00+02:00 -->
 
 # GIT-LOG — `origin/main..develop` (newest first)
 
-`main` = `7144600` (= tag `v0.3.0`, the Phase-3 release — **untouched**).
-`develop` = `3bcc8dc` (**39** commits). **No back-merge has happened** (Part A is
-human-blocked): when the `v0.4.0` PR is squash-merged, this list stays as it is and
-`git merge-base main develop` becomes the new `main` HEAD after the back-merge.
+`main` = `0c705b7` (= tag **`v0.4.0`**, the Phase-4 release — merged this session).
+`develop` = `697cfa7` (**42** commits). The back-merge `4190e91` is in this list;
+it changed no file, only joined the histories.
 
 ```text
-3bcc8dc phase5(online-orders): lifecycle orchestrators, storefront token, change_log fix
+697cfa7 phase6: returns, cashbox report, store pickup, and the withSystem debt
+4190e91 chore(release): sync develop with v0.4.0
+91ddb03 phase5(docs): Phase 5 Part 2 handoff, D-66..D-68, and test isolation
 b25a80f phase5(attendance): correct a punch through fn_correct_attendance (0023)
 04f8662 phase5(cashbox): close a till through fn_close_cashbox (0022)
 e492a93 phase5(docs): renumber Phase-5 decisions to D-60..D-65 (global uniqueness)
@@ -54,9 +55,10 @@ ac6fedf phase3: final RESUME_POINT refresh
   forensic reference (§0.4 of the Phase-4 brief). They are **superseded**:
   `sync.ts` was rewritten, the frozen SQL restored, and the unreviewed migrations
   `0014`–`0021` dropped. ADR-002's squash-merge is what keeps them off `main`.
-- The eight entries from `4c3e6f6` up belong to prompt #6 (Phase 5 Part 1): the
-  SECURITY DEFINER orchestrators, the RLS assertion blocks, the sales/transfers/sync
-  tests, the per-IP login-limit suite, and the decision log.
+- The ten entries from `8f58845` up belong to prompt #8 (Phase 6): returns, the
+  cashbox report, store pickup, the four pre-tenant lookups that removed the
+  `withSystem` sites, and the sync batch-isolation fix (D-72).
+- The eight entries from `4c3e6f6` up belong to prompt #6 (Phase 5 Part 1).
 - The six entries from `8f58845` up belong to prompt #7 (Phase 5 Part 2): cashbox
   close, attendance corrections, online orders, the storefront token, **and 0026 —
   a security fix to `change_log_select`** found while writing the RLS assertions.

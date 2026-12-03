@@ -11,6 +11,7 @@ import { authRoutes } from "./auth/routes";
 import { cashboxRoutes } from "./routes/cashbox";
 import { attendanceRoutes } from "./routes/attendance";
 import { onlineOrderRoutes } from "./routes/onlineOrders";
+import { returnRoutes } from "./routes/returns";
 import { catalogRoutes } from "./routes/catalog";
 import { branchRoutes } from "./routes/branches";
 import { customerRoutes } from "./routes/customers";
@@ -81,6 +82,7 @@ export function createApp() {
 app.route("/v1/cashbox-sessions", cashboxRoutes);
 app.route("/v1/attendance", attendanceRoutes);
 app.route("/v1/online-orders", onlineOrderRoutes);
+app.route("/v1/sales", returnRoutes);
 
   if (process.env.NODE_ENV === "test" || process.env.API_LOG_LEVEL === "error") {
     logger.info("api.app_created", { version: "1" });

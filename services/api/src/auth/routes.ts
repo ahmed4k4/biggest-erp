@@ -3,7 +3,7 @@ import { zValidator } from "@hono/zod-validator";
 import { validationHook } from "../middleware/validation";
 import type { AppEnv } from "../types";
 import { Errors } from "../lib/errors";
-import { withRole, withSystem } from "../db/client";
+import { getSql, withRole } from "../db/client";
 import {
   ACCESS_TTL_SECONDS,
   REFRESH_TTL_SECONDS,
@@ -12,15 +12,18 @@ import {
   signAccessToken,
 } from "./tokens";
 import { requireAuth } from "./middleware";
-import { findUserById, findUserByPhone, updatePinHash, verifyPin } from "./users";
+import { findUserById, updatePinHash, verifyPin } from "./users";
+import type { UserRecord } from "./users";
 import { hashPin } from "./pin";
 import { logger } from "../lib/logger";
 import {
   checkLoginIpLimit,
+  checkLoginAsnLimit,
   checkLoginLimit,
   clearLoginFailures,
   recordLoginFailure,
   recordLoginIpAttempt,
+  recordLoginAsnAttempt,
 } from "./brute-force";
 import { LoginBody, LogoutBody, RefreshBody, TwoFactorVerifyBody } from "../schemas";
 import { permissionsOf, SETTING_READ_LEVELS, type Role } from "../rbac/matrix";
@@ -79,16 +82,31 @@ authRoutes.post("/login", zValidator("json", LoginBody, validationHook), async (
   // Per-IP first (D-56): it is the cheaper check and it stops a spray across many
   // phone numbers. The per-phone lockout below is still the primary control for a
   // targeted guess at one employee.
-  const ip =
-    c.req.header("CF-Connecting-IP") ?? c.req.header("X-Forwarded-For") ?? "unknown";
-  const ipLimit = await checkLoginIpLimit(kv, ip);
+  const ip = c.req.header("CF-Connecting-IP") ?? c.req.header("X-Forwarded-For") ?? "unknown";
+
+  // The network the request came from. Cloudflare supplies the ASN; a request
+  // without it (local tests, a non-proxied deployment) simply has no third bucket.
+  // Additive, not a replacement: all three limits must pass.
+  const asn = c.req.header("CF-Connecting-ASN") ?? "";
+
+  const [ipLimit, asnLimit] = await Promise.all([
+    checkLoginIpLimit(kv, ip),
+    checkLoginAsnLimit(kv, asn),
+  ]);
   if (ipLimit.limited) {
     throw Errors.tooMany(
       `Too many login attempts from this address. Try again in ${ipLimit.retryAfterSeconds}s.`,
       ipLimit.retryAfterSeconds,
     );
   }
+  if (asnLimit.limited) {
+    throw Errors.tooMany(
+      `Too many login attempts from this network. Try again in ${asnLimit.retryAfterSeconds}s.`,
+      asnLimit.retryAfterSeconds,
+    );
+  }
   await recordLoginIpAttempt(kv, ip);
+  await recordLoginAsnAttempt(kv, asn);
 
   const limit = await checkLoginLimit(kv, phone);
   if (limit.limited) {
@@ -98,8 +116,19 @@ authRoutes.post("/login", zValidator("json", LoginBody, validationHook), async (
     );
   }
 
-  // PRE-TENANT: the phone is the only input, so no claim exists yet.
-  const user = await withSystem(c.env, (sql) => findUserByPhone(sql, phone));
+  // PRE-TENANT, now in the database: fn_lookup_login_user is a SECURITY DEFINER
+  // function that answers exactly this question, so the owner role is no longer
+  // taken in TypeScript.
+  // PRE-TENANT, now in the database: `fn_lookup_login_user` is a SECURITY DEFINER
+  // function that returns the same record `findUserByPhone` did, so the owner role
+  // is no longer taken in TypeScript. RLS hides `user_roles` and `user_branches`
+  // from a pre-tenant caller, which is why the lookup has to be a function at all.
+  const rows = await getSql(c.env)<UserRecord[]>`
+    SELECT user_id AS id, company_id, phone, full_name_ar, full_name_en, pin_hash,
+           is_owner, is_active, two_factor_secret, roles, branch_ids
+      FROM fn_lookup_login_user(${phone})
+  `;
+  const user = rows[0] ?? null;
 
   // Constant work whether or not the user exists (verifyPin compares against a
   // dummy when the hash is null). Both hash formats are accepted; bcrypt rows
@@ -177,19 +206,22 @@ authRoutes.post("/refresh", zValidator("json", RefreshBody, validationHook), asy
   const { refresh_token } = c.req.valid("json");
   const hash = await hashToken(refresh_token);
 
-  // PRE-TENANT: the refresh-token hash is the only input. The row it finds is
-  // what tells us the tenant, so this lookup cannot run under RLS.
-  const row = await withSystem(c.env, async (sql) => {
-    const rows = await sql<{ id: string; user_id: string; company_id: string }[]>`
-      SELECT id, user_id, company_id
-        FROM refresh_tokens
-       WHERE token_hash = ${hash}
-         AND revoked_at IS NULL
-         AND expires_at > now()
-       LIMIT 1
-    `;
-    return rows[0] ?? null;
-  });
+  // PRE-TENANT, now in the database: `fn_lookup_refresh_token` is a SECURITY
+  // DEFINER function that answers exactly this question and takes `FOR UPDATE`, so
+  // two concurrent refreshes with one token serialise (the second sees
+  // `revoked_at` and is refused). This replaces the 2nd `withSystem` site.
+  const rows = await getSql(c.env)<{
+    token_id: string;
+    user_id: string;
+    company_id: string;
+    expires_at: string;
+  }[]>`
+    SELECT * FROM fn_lookup_refresh_token(${hash})
+  `;
+  const found = rows[0];
+  const row = found
+    ? { id: found.token_id, user_id: found.user_id, company_id: found.company_id }
+    : null;
 
   if (!row) throw Errors.unauthorized("Invalid or expired refresh token.");
 

@@ -6,7 +6,7 @@ import type { AppEnv } from "../types";
 import { requireAuth } from "../auth/middleware";
 import { requirePermission } from "../rbac/middleware";
 import { limitWrite } from "../middleware/rate-limit";
-import { closeCashbox } from "../services/cashbox";
+import { closeCashbox, cashboxReport } from "../services/cashbox";
 
 /**
  * Cashbox — the Phase-5 Part-2 close endpoint.
@@ -58,5 +58,23 @@ cashboxRoutes.post(
     // device the two outcomes are identical: the session is closed, with these
     // numbers. Mirrors the sales route (ALREADY_APPLIED is a 200).
     return c.json(result, result.status === "CLOSED" ? 200 : 200);
+  },
+);
+
+/**
+ * GET /v1/cashbox-sessions/:id/report
+ *
+ * One round trip for the whole till summary (see `fn_cashbox_report`). Read-only:
+ * no idempotency key, no rate budget beyond the global one.
+ */
+cashboxRoutes.get(
+  "/:id/report",
+  requireAuth,
+  requirePermission("cashbox.read"),
+  zValidator("param", SessionIdParam, validationHook),
+  async (c) => {
+    const claims = c.get("claims");
+    const { id } = c.req.valid("param");
+    return c.json(await cashboxReport(c.env, claims, id), 200);
   },
 );

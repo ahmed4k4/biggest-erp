@@ -4,7 +4,8 @@ import type { Sql } from "../db/client";
 /**
  * User lookup + credential verification.
  *
- * These run through `withSystem` because at login the tenant is not yet known —
+ * These run through `fn_lookup_login_user` (a SECURITY DEFINER function) because at
+ * login the tenant is not yet known —
  * the phone number is the only input. That is the documented exception (D-49);
  * every post-login query goes through `withRole` instead.
  */

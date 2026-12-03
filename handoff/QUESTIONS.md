@@ -1,48 +1,53 @@
-<!-- updated: 2026-12-03T15:10:00+02:00 -->
+<!-- updated: 2026-12-03T19:20:00+02:00 -->
 
 # QUESTIONS — open questions for the reviewer
 
-> **Status after prompt #6.** Q2 is **RESOLVED** (Option C, implemented in `0016`).
-> Q4 is confirmed as squash-merge-only (ADR-002). Q5 is answered below. **Q6 is the
-> only item that needs you**, and it is a GitHub click, not code: the release PR is
-> open and `gh` is not installed here, so the merge cannot be performed from this
-> machine.
+> **Status after prompt #9 (Phase 7).** Q2, Q6 and Q7 are **RESOLVED**. Q4 is
+> confirmed as squash-merge-only (ADR-002). Q5 is answered below. **Q8 is the only
+> item that needs you**: the Phase-6 release PR is open and `gh` is not installed
+> here, so the merge cannot be performed from this machine.
 
 ---
 
-> **Q6 IS RESOLVED — the PR was merged.** `origin/main` moved from `7144600` to
-> **`0c705b7`**, a squash commit (`release: v0.4.0 — Phase 4 (API worker) (#1)`,
-> single parent). `v0.4.0` was tagged on `main` on 2026-12-03 and `develop` was
-> back-merged; `release/v0.4.0` was deleted locally and on the remote.
-> **Q7 is the new open action:** merge `release/v0.5.0` (Phase 5).
-
-## Q7 (BLOCKING — human action) — merge the `v0.5.0` release PR
+## Q8 (BLOCKING — human action) — merge the `v0.6.0` release PR
 
 **URL:**
 
-https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.5.0
+```
+https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.6.0
+```
 
 **Exact steps:**
 
 1. Open the URL and create the PR. Title:
-   `release: v0.5.0 — Phase 5 (Sales, Transfers, Orders)`. Body:
-   `handoff/PR-v0.5.0.md`.
+   `release: v0.6.0 — Phase 6 (Returns, Reports, Pickup)`. Body:
+   `handoff/PR-v0.6.0.md`.
 2. Wait for CI green — `gates`, `smoke`, `security`.
-3. **Squash and merge** (Q4: never a merge commit; ADR-002).
+3. **Squash and merge** (ADR-002). GitHub's generated title
+   (`Release/v0.6.0 (#N)`) is fine — the merge *type* is what matters.
 4. Reply **"PR merged"**.
 
-**What happens next.** The next session runs: `git checkout main && git pull`,
-`git tag -a v0.5.0`, `git push origin v0.5.0`, back-merge `main` into `develop`,
-then delete `release/v0.5.0`. `v0.5.0` is **not** tagged now — a tag must point at
-a commit that exists on `main`.
+**What happens next.** The next session tags `v0.6.0` on `main`, back-merges, and
+cuts `release/v0.7.0`. `v0.6.0` is **not** tagged now — a tag must point at a
+commit that exists on `main`.
+
+## Q7 (RESOLVED 2026-12-03) — merge the `v0.5.0` release PR
+
+Merged as squash commit **`ae99566`** (single parent `0c705b7`). `v0.5.0` was
+tagged on `main`, `develop` was back-merged (`ba12fd1`), and `release/v0.5.0` was
+deleted locally and on the remote.
+
+**For the record:** GitHub titled it `Release/v0.5.0 (#2)` rather than the
+`release: v0.5.0 …` the brief expected. I verified the *shape* — one parent, not a
+merge commit — before tagging, which is the property ADR-002 requires; the title is
+cosmetic.
 
 ## Q6 (RESOLVED 2026-12-03) — merge the `v0.4.0` release PR
 
-> **RE-ISSUED 2026-12-03T12:40.** Re-verified again: `git rev-parse origin/main` =
-> **`7144600`** (still `v0.3.0`), so the PR is not merged. `release/v0.4.0` =
-> `701c187` is untouched and `v0.4.0` is **not** tagged. Nothing is lost — the
-> release is one click away, and `develop` has since moved on to Phase 5 Part 2,
-> which ships in a *later* release, not this tag.
+> **RESOLVED 2026-12-03.** `origin/main` moved to `0c705b7`, a squash commit with a
+> single parent (`7144600`). `v0.4.0` was tagged on `main`, `develop` was
+> back-merged (`4190e91`), and `release/v0.4.0` was deleted locally and on the
+> remote. Kept below for the record.
 
 **URL:**
 

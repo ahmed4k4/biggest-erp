@@ -4,6 +4,49 @@ All notable changes to this project. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] — 2026-12-03 — Phase 6: Returns, Reports, Pickup
+
+### Added
+
+- **Returns** (`POST /v1/sales/:id/returns`) — refund part or all of a posted sale.
+  The window (`sales.return_window_days`, default 14 days, measured on business
+  time), the per-line over-return check and the stock restoration all live in
+  `fn_process_return`, because `return_documents` has no Phase-3 guards to fall
+  back on. Over-return is impossible: the remaining quantity is read under a lock
+  on the sale, so two concurrent partial returns cannot together exceed it.
+- **Cashbox report** (`GET /v1/cashbox-sessions/:id/report`) — the whole till
+  summary as one JSON document, replacing five queries plus one per movement kind.
+  The expected balance is still invariant 14's, not a re-derivation.
+- **Store pickup** — `fulfillment_type` (`DELIVERY` | `PICKUP`) and a `PICKED_UP`
+  terminal state. Stock converts from reservation to ledger movement exactly once,
+  as it does on delivery. `POST /v1/online-orders/:id/pickup`.
+- **Per-ASN login limit** — 50 failures per network per 15 minutes, additive to the
+  per-IP and per-phone buckets, so a proxy pool rotating both address and phone
+  inside one provider is still stopped.
+
+### Changed
+
+- **`withSystem` reduced from 3 call sites to 1.** Recording attendance, looking up
+  a refresh token and looking up a login user are now `SECURITY DEFINER` functions
+  (`0030`–`0032`) rather than owner-role transactions opened in TypeScript. The
+  remaining site is the public storefront token resolver, which has no identity to
+  work with.
+
+### Fixed
+
+- **A single bad entry no longer fails the whole sync push.** A domain raise from
+  one entry used to escape the loop and return a 400 for the entire batch, so one
+  malformed attendance punch took down every good entry beside it. Each entry now
+  reports `REJECTED` in place.
+- The cashbox report's `expenses_count` returned the aggregated **amount** instead
+  of the count; every per-kind figure is now read from the same breakdown array
+  the UI renders, so they cannot disagree.
+- An ACCOUNTANT, whose `branch_ids` is empty by design, was refused every till
+  report; the rule is now per role, not per branch.
+
+### Tests
+
+- 405 API tests (28 files), 114 SQL assertions, 91.8% line coverage.
 ## [0.5.0] — 2026-12-03 — Phase 5: Sales, Transfers, Orders
 
 ### Added
@@ -96,7 +139,7 @@ All notable changes to this project. Format follows
 - Owner-role (`withSystem`) access reduced from 13 call sites to 3 audited
   pre-tenant sites.
 - Frozen Phase-2/3 SQL restored byte-identical to `phase3-done`.
-- i18n: a doubly-encoded `branchesâ€¦` (visible in the store's search box) is now
+- i18n: a doubly-encoded `branches…` (visible in the store's search box) is now
   `branches…`.
 - `.dev.vars` (real `JWT_SECRET`) was being packaged into the source zip; it is
   now excluded and the packaging step verifies the archive.

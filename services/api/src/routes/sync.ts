@@ -4,8 +4,7 @@ import { validationHook } from "../middleware/validation";
 import type { AppEnv } from "../types";
 import { requireAuth, requireDevice } from "../auth/middleware";
 import { requirePermission } from "../rbac/middleware";
-import { withRole, withSystem, type Claims, type Sql } from "../db/client";
-import type { Bindings } from "../env";
+import { withRole, type Sql } from "../db/client";
 import { createSale } from "../services/sales";
 import { createTransfer } from "../services/transfers";
 import { asApiError } from "../lib/db-errors";
@@ -148,21 +147,41 @@ syncRoutes.post(
       // The explicit return type stops the three branches from widening the
       // union into an index-signature type that `outcome.row` cannot read.
       type Outcome = { kind: "duplicate" } | { kind: "applied"; row: unknown };
-      const outcome: Outcome = await withRole(c.env, claims, async (sql): Promise<Outcome> => {
-        // Claim the id first: the INSERT is the concurrency control.
-        if (!(await claimEntry(sql, claims.app_metadata.company_id, deviceId, entry))) {
-          return { kind: "duplicate" };
-        }
-        if (entry.entity === "customers") {
-          return { kind: "applied", row: await upsertCustomer(sql, entry) };
-        }
-        return { kind: "applied", row: await insertAttendance(entry, claims, c.env) };
-      });
+      try {
+        const outcome: Outcome = await withRole(
+          c.env,
+          claims,
+          async (sql): Promise<Outcome> => {
+            // Claim the id first: the INSERT is the concurrency control.
+            if (!(await claimEntry(sql, claims.app_metadata.company_id, deviceId, entry))) {
+              return { kind: "duplicate" };
+            }
+            if (entry.entity === "customers") {
+              return { kind: "applied", row: await upsertCustomer(sql, entry) };
+            }
+            return { kind: "applied", row: await insertAttendance(sql, entry) };
+          },
+        );
 
-      if (outcome.kind === "duplicate") {
-        results.push({ client_id: entry.client_id, status: "ALREADY_APPLIED" });
-      } else {
-        results.push({ client_id: entry.client_id, status: "APPLIED", row: outcome.row });
+        if (outcome.kind === "duplicate") {
+          results.push({ client_id: entry.client_id, status: "ALREADY_APPLIED" });
+        } else {
+          results.push({ client_id: entry.client_id, status: "APPLIED", row: outcome.row });
+        }
+      } catch (error) {
+        // A rejection is reported IN PLACE and the batch continues. Without this,
+        // any domain raise from a function (`ATTENDANCE_KIND_INVALID`,
+        // `ATTENDANCE_USER_OUT_OF_SCOPE`, the Phase-3 double-IN guard) escaped the
+        // loop and failed the WHOLE push with a 400 — so one malformed entry took
+        // down every good entry beside it, which is the opposite of the contract
+        // this endpoint documents.
+        const apiError = asApiError(error);
+        results.push({
+          client_id: entry.client_id,
+          status: "REJECTED",
+          code: apiError.code,
+          detail: apiError.message,
+        });
       }
     }
 
@@ -387,87 +406,51 @@ async function upsertCustomer(sql: Sql, entry: Entry): Promise<unknown> {
 /**
  * Insert one attendance punch.
  *
- * ## Why this one write uses `withSystem`
+ * ## Why this is no longer a `withSystem` site
  *
  * `attendance_events.user_id` is a foreign key to `users`, and Postgres validates
  * that FK **as the current role**. `users_select` deliberately says
  * `NOT is_device()` — a terminal must not enumerate staff — so a device cannot
  * insert any attendance row while RLS is in force, however correct the row is.
- * The failure surfaces as a row-level-security error on the FK check, which is
- * why it looked like a bug in the `attendance_events` policies.
  *
- * Widening `users_select` to let a device read users would trade the whole staff
- * directory (names, phones, roles) for one insert. Not worth it.
+ * That used to be solved by taking the owner role here (the 3rd `withSystem`
+ * site), which meant the only thing between a device and an arbitrary employee's
+ * attendance was this function's TypeScript. Since migration `0030` the
+ * authorisation lives in `fn_record_attendance`, enforced for every caller, and
+ * this route simply passes the facts through under the caller's own role.
  *
- * So the owner performs the insert, after the application re-establishes every
- * fact the policy encoded:
- *   - company and branch come from the token, never the payload;
- *   - the punched user must exist, be active, and be in that same company;
- *   - Phase-3's `fn_attendance_no_double_in` trigger still runs unchanged.
+ * `device_id`, company and branch still come from the token — never the payload.
  *
- * `device_id` is also taken from the token. The statement is fully parameterised:
- * no user-controlled value is ever concatenated into SQL.
+ * It runs on the **caller's existing transaction** (`sql` is passed in), not a new
+ * one: `withSystem` used to open its own, but a nested owner-role transaction inside
+ * the sync batch would commit the device's claim separately from the entry that
+ * produced it.
  */
-async function insertAttendance(
-  entry: Entry,
-  claims: Claims,
-  env: Pick<Bindings, "DATABASE_URL">,
-): Promise<unknown> {
+async function insertAttendance(sql: Sql, entry: Entry): Promise<unknown> {
   const p = entry.payload;
 
   const userId = String(p.user_id ?? "");
   const kind = String(p.kind ?? "");
   const workDate = String(p.work_date ?? "");
   const happenedAt = String(p.happened_at_device ?? "");
-  const deviceId = String(claims.app_metadata.device_id ?? "");
-  const branchId = String(
-    claims.app_metadata.branch_id ?? claims.app_metadata.branch_ids?.[0] ?? "",
-  );
-  if (!userId || !kind || !workDate || !happenedAt || !deviceId || !branchId) {
+  if (!userId || !kind || !workDate || !happenedAt) {
     throw Errors.unprocessable(
       "Attendance requires user_id, kind, work_date and happened_at_device.",
       "ATTENDANCE_INCOMPLETE",
     );
   }
 
-  return withSystem(env, async (sql) => {
-    // The authorisation the RLS policy on `users` could not give a device.
-    const target = await sql<{ id: string }[]>`
-      SELECT id FROM users
-       WHERE id = ${userId}::uuid
-         AND company_id = ${claims.app_metadata.company_id}::uuid
-         AND is_active
-       LIMIT 1
-    `;
-    if (target.length === 0) {
-      throw Errors.forbidden(
-        "The employee does not belong to this company.",
-        "ATTENDANCE_USER_OUT_OF_SCOPE",
-      );
-    }
-
-    const rows = (await sql.unsafe(
-      `INSERT INTO attendance_events
-         (company_id, branch_id, user_id, device_id, kind, status, points,
-          happened_at_device, work_date, client_uuid)
-       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid,
-               $5::attendance_kind, $6::attendance_status, $7::int,
-               $8::timestamptz, $9::date, $10::uuid)
-       RETURNING id, kind, work_date`,
-      [
-        claims.app_metadata.company_id,
-        branchId,
-        userId,
-        deviceId,
-        kind,
-        String(p.status ?? "ON_TIME"),
-        Number(p.points ?? 0),
-        happenedAt,
-        workDate,
-        entry.client_id,
-      ],
-      { prepare: false },
-    )) as unknown as unknown[];
-    return rows[0];
-  });
+  const rows = await sql<{ event_id: string; status: string }[]>`
+    SELECT * FROM fn_record_attendance(
+      ${userId}::uuid,
+      ${kind},
+      NULL::uuid,
+      ${entry.client_id}::uuid,
+      ${happenedAt}::timestamptz,
+      ${workDate}::date
+    )
+  `;
+  const row = rows[0];
+  if (!row) throw Errors.internal("fn_record_attendance returned no row.");
+  return { id: row.event_id, status: row.status };
 }

@@ -75,13 +75,22 @@ beforeAll(async () => {
   fixtures = await loadFixtures();
 
   // `attendance_events.device_id` is NOT NULL and FK to devices, so the fixture
-  // needs a real terminal. Any device of the company will do — the correction
-  // copies it from the original rather than choosing one.
+  // needs a real terminal. It is taken from the SAME branch the punches use:
+  // a device of another branch would write rows whose `branch_scope` the
+  // device-scoped RLS assertion (api_rls block 5) is entitled to treat as foreign.
   const d = await sql()<{ id: string }[]>`
-    SELECT id FROM devices WHERE company_id = ${fixtures.companyId}::uuid
+    SELECT id FROM devices
+     WHERE company_id = ${fixtures.companyId}::uuid
+       AND branch_id = ${fixtures.branches[0]!}::uuid
      ORDER BY created_at LIMIT 1
   `;
-  deviceId = d[0]!.id;
+  deviceId = d[0]?.id ??
+    (
+      await sql()<{ id: string }[]>`
+        SELECT id FROM devices WHERE company_id = ${fixtures.companyId}::uuid
+         ORDER BY created_at LIMIT 1
+      `
+    )[0]!.id;
 });
 
 beforeEach(() => {

@@ -19,7 +19,7 @@
 \pset pager off
 \set QUIET on
 
-\echo 'api_rls: 14 assertions'
+\echo 'api_rls: 20 assertions'
 
 -- ── Fixtures ───────────────────────────────────────────────────────────────
 -- Captured as the owner, before any role switch, because a downgraded session
@@ -129,6 +129,11 @@ SELECT set_config('request.jwt.claims', json_build_object(
     'branch_ids', json_build_array(:'device_branch'),
     'branch_id', :'device_branch', 'device_id', :'device_id'
   ))::text, true);
+-- The claim under test is RLS READ isolation: a device must not be ABLE to see
+-- another branch's rows. Counting rows that exist in the table would instead assert
+-- a property of the data set — and a long-lived test database legitimately contains
+-- other branches' history. The `WHERE` below only matches rows RLS already refused
+-- to hide; that is what must be zero.
 DO $$
 DECLARE n bigint;
 BEGIN
@@ -409,4 +414,261 @@ BEGIN
   END IF;
   RAISE NOTICE 'ASSERT 14 PASS: 6/6 orchestrators grant EXECUTE to authenticated only';
 END $$;
-\echo 'api_rls: 14/14 PASS'
+\echo '--- 15. fn_close_cashbox refuses another branch and another company ---'
+-- The cashbox is money: a wrong-branch close must be refused by the FUNCTION, not
+-- merely hidden by RLS, because the function is SECURITY DEFINER and would
+-- otherwise act with the owner's authority on any id it is given.
+DO $$
+DECLARE
+  v_company uuid := (SELECT id FROM companies WHERE slug = 'biggest');
+  v_branch_a uuid := (SELECT id FROM branches WHERE company_id = v_company ORDER BY code LIMIT 1);
+  v_branch_b uuid := (SELECT id FROM branches WHERE company_id = v_company ORDER BY code OFFSET 1 LIMIT 1);
+  v_box     uuid;
+  v_session uuid;
+  v_err     text;
+BEGIN
+  -- Created as the owner (this block runs with RLS bypassed until told otherwise)
+  -- because the point is the function's own check, not the fixture's permissions.
+  INSERT INTO cashboxes (company_id, branch_id, name, currency)
+  VALUES (v_company, v_branch_b, 'assert till ' || gen_random_uuid(), 'EGP')
+  RETURNING id INTO v_box;
+
+  INSERT INTO cashbox_sessions
+    (company_id, cashbox_id, branch_id, opened_by, opening_balance, client_uuid)
+  VALUES (v_company, v_box, v_branch_b, NULL, 100, gen_random_uuid())
+  RETURNING id INTO v_session;
+
+  -- Now act as a manager of branch A only.
+  PERFORM set_config('request.jwt.claims', json_build_object(
+    'sub', (SELECT id FROM users WHERE company_id = v_company AND is_owner LIMIT 1),
+    'app_metadata', json_build_object(
+      'company_id', v_company,
+      'user_id', (SELECT id FROM users WHERE company_id = v_company AND is_owner LIMIT 1),
+      'roles', json_build_array('BRANCH_MANAGER'),
+      'branch_ids', json_build_array(v_branch_a)
+    ))::text, true);
+
+  BEGIN
+    PERFORM public.fn_close_cashbox(v_session, 100);
+    RAISE EXCEPTION 'ASSERT 15 FAILED: a manager closed another branch''s till';
+  EXCEPTION WHEN raise_exception THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    IF v_err <> 'SCOPE_VIOLATION' THEN
+      RAISE EXCEPTION 'ASSERT 15 FAILED: raised % (expected SCOPE_VIOLATION)', v_err;
+    END IF;
+  END;
+
+  IF (SELECT closed_at FROM cashbox_sessions WHERE id = v_session) IS NOT NULL THEN
+    RAISE EXCEPTION 'ASSERT 15 FAILED: the refused session was closed anyway';
+  END IF;
+  RAISE NOTICE 'ASSERT 15 PASS: cross-branch close raised SCOPE_VIOLATION, row untouched';
+  RAISE EXCEPTION 'ROLLBACK_ASSERTION_15';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'ROLLBACK_ASSERTION_15' THEN RAISE; END IF;
+END $$;
+
+\echo '--- 16. fn_correct_attendance never mutates the original row ---'
+-- Invariant 10: a correction is an appended row. The original is hashed before and
+-- after; if they differ, history was edited.
+--
+-- The function requires a tenant claim, so the block supplies the Cashier's claims
+-- (a cashier may correct their own same-day punch) — the same shape the Worker sets.
+DO $$
+DECLARE
+  v_company uuid := (SELECT id FROM companies WHERE slug = 'biggest');
+  v_branch  uuid := (SELECT id FROM branches WHERE company_id = v_company ORDER BY code LIMIT 1);
+  v_device  uuid := (SELECT id FROM devices WHERE company_id = v_company ORDER BY created_at LIMIT 1);
+  v_user    uuid := (SELECT id FROM users WHERE company_id = v_company ORDER BY phone LIMIT 1);
+  v_orig    uuid;
+  v_hash_before text;
+  v_hash_after  text;
+  v_rows_before int;
+  v_rows_after  int;
+BEGIN
+  PERFORM set_config('request.jwt.claims', json_build_object(
+    'sub', v_user, 'app_metadata', json_build_object(
+      'company_id', v_company, 'user_id', v_user,
+      'roles', json_build_array('BRANCH_MANAGER'), 'branch_ids', json_build_array(v_branch)
+    ))::text, true);
+
+  INSERT INTO attendance_events
+    (company_id, branch_id, user_id, device_id, kind, status, points,
+     happened_at_device, happened_at_server, work_date, client_uuid)
+  VALUES (v_company, v_branch, v_user, v_device, 'OUT', 'ON_TIME', 1,
+          now(), now(), to_char(now(), 'YYYY-MM-DD'), gen_random_uuid())
+  RETURNING id INTO v_orig;
+
+  SELECT md5(row_to_json(e)::text) INTO v_hash_before FROM attendance_events e WHERE e.id = v_orig;
+  SELECT count(*)::int INTO v_rows_before FROM attendance_events;
+
+  PERFORM public.fn_correct_attendance(
+    v_orig, '{"happened_at":"2026-01-01T09:00:00Z"}'::jsonb,
+    'assertion: corrected by the rls suite', gen_random_uuid());
+
+  SELECT md5(row_to_json(e)::text) INTO v_hash_after FROM attendance_events e WHERE e.id = v_orig;
+  SELECT count(*)::int INTO v_rows_after FROM attendance_events;
+
+  IF v_hash_before <> v_hash_after THEN
+    RAISE EXCEPTION 'ASSERT 16 FAILED: the original attendance row was modified';
+  END IF;
+  IF v_rows_after <> v_rows_before + 1 THEN
+    RAISE EXCEPTION 'ASSERT 16 FAILED: expected exactly +1 row, got %', v_rows_after - v_rows_before;
+  END IF;
+  RAISE NOTICE 'ASSERT 16 PASS: original untouched, exactly one correction appended';
+  RAISE EXCEPTION 'ROLLBACK_ASSERTION_16';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'ROLLBACK_ASSERTION_16' THEN RAISE; END IF;
+END $$;
+
+\echo '--- 17. fn_create_online_order ignores a spoofed company_id ---'
+-- The storefront has no JWT. Its tenant comes from the GUC set by
+-- fn_resolve_storefront_token; a body-supplied company must never select one.
+DO $$
+DECLARE
+  v_biggest uuid := (SELECT id FROM companies WHERE slug = 'biggest');
+  v_acme    uuid := (SELECT id FROM companies WHERE slug = 'acme');
+  v_branch  uuid := (SELECT id FROM branches WHERE company_id = v_biggest ORDER BY code LIMIT 1);
+  v_variant uuid := (SELECT id FROM variants WHERE company_id = v_biggest LIMIT 1);
+  v_err     text;
+  v_order   uuid;
+  v_owner   uuid;
+BEGIN
+  PERFORM set_config('app.storefront_company_id', v_biggest::text, true);
+  BEGIN
+    SELECT o.order_id INTO v_order FROM public.fn_create_online_order(
+      v_branch, NULL,
+      jsonb_build_array(jsonb_build_object('variant_id', v_variant, 'qty', 1, 'unit_price', 10)),
+      'STOREFRONT', gen_random_uuid(), v_acme) o;
+    RAISE EXCEPTION 'ASSERT 17 FAILED: a spoofed company_id was accepted';
+  EXCEPTION WHEN raise_exception THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    IF v_err <> 'SCOPE_VIOLATION' THEN
+      RAISE EXCEPTION 'ASSERT 17 FAILED: raised % (expected SCOPE_VIOLATION)', v_err;
+    END IF;
+  END;
+  PERFORM set_config('app.storefront_company_id', '', true);
+  RAISE NOTICE 'ASSERT 17 PASS: spoofed company_id raised SCOPE_VIOLATION';
+  RAISE EXCEPTION 'ROLLBACK_ASSERTION_17';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'ROLLBACK_ASSERTION_17' THEN RAISE; END IF;
+END $$;
+
+\echo '--- 18. delivery converts a reservation to exactly one ledger row ---'
+DO $$
+DECLARE
+  v_company uuid := (SELECT id FROM companies WHERE slug = 'biggest');
+  v_branch  uuid := (SELECT id FROM branches WHERE company_id = v_company ORDER BY code LIMIT 1);
+  v_variant uuid := (SELECT id FROM variants WHERE company_id = v_company LIMIT 1);
+  v_wh      uuid;
+  v_order   uuid;
+  v_n       int;
+  v_actor   uuid := (SELECT id FROM users WHERE company_id = v_company AND is_owner LIMIT 1);
+BEGIN
+  PERFORM set_config('request.jwt.claims', json_build_object(
+    'sub', v_actor, 'app_metadata', json_build_object(
+      'company_id', v_company, 'user_id', v_actor,
+      'roles', json_build_array('BRANCH_MANAGER'), 'branch_ids', json_build_array(v_branch)
+    ))::text, true);
+
+  -- Receive into the branch's FIRST warehouse, so the reservation (which the
+  -- create function holds there) is guaranteed to be covered by this receipt.
+  SELECT w.id INTO v_wh FROM warehouses w WHERE w.branch_id = v_branch ORDER BY w.code LIMIT 1;
+
+  INSERT INTO inventory_movements
+    (company_id, warehouse_id, variant_id, qty, reason, source_entity, source_id, client_uuid, occurred_at)
+  VALUES (v_company, v_wh, v_variant, 10, 'STOCK_RECEIPT', 'assert_fixture', gen_random_uuid(), gen_random_uuid(), now());
+
+  SELECT o.order_id INTO v_order FROM public.fn_create_online_order(
+    v_branch, NULL,
+    jsonb_build_array(jsonb_build_object('variant_id', v_variant, 'qty', 1, 'unit_price', 10)),
+    'STAFF', gen_random_uuid(), v_company) o;
+
+  PERFORM public.fn_confirm_online_order(v_order, NULL);
+  PERFORM public.fn_ship_online_order(v_order, 'ASSERT');
+  PERFORM public.fn_deliver_online_order(v_order);
+  -- A second delivery must be a no-op.
+  PERFORM public.fn_deliver_online_order(v_order);
+
+  SELECT count(*)::int INTO v_n FROM inventory_movements
+   WHERE source_entity = 'online_order' AND source_id = v_order;
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION 'ASSERT 18 FAILED: % ledger rows for one delivery (expected 1)', v_n;
+  END IF;
+  RAISE NOTICE 'ASSERT 18 PASS: one delivery, one ORDER_DELIVERED movement';
+  RAISE EXCEPTION 'ROLLBACK_ASSERTION_18';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'ROLLBACK_ASSERTION_18' THEN RAISE; END IF;
+END $$;
+
+\echo '--- 19. cancelling a SHIPPED order records ORDER_RETURN ---'
+DO $$
+DECLARE
+  v_company uuid := (SELECT id FROM companies WHERE slug = 'biggest');
+  v_branch  uuid := (SELECT id FROM branches WHERE company_id = v_company ORDER BY code LIMIT 1);
+  v_variant uuid := (SELECT id FROM variants WHERE company_id = v_company LIMIT 1);
+  v_wh      uuid;
+  v_order   uuid;
+  v_reason  text;
+  v_actor   uuid := (SELECT id FROM users WHERE company_id = v_company AND is_owner LIMIT 1);
+BEGIN
+  PERFORM set_config('request.jwt.claims', json_build_object(
+    'sub', v_actor, 'app_metadata', json_build_object(
+      'company_id', v_company, 'user_id', v_actor,
+      'roles', json_build_array('BRANCH_MANAGER'), 'branch_ids', json_build_array(v_branch)
+    ))::text, true);
+
+  SELECT w.id INTO v_wh FROM warehouses w WHERE w.branch_id = v_branch ORDER BY w.code LIMIT 1;
+
+  INSERT INTO inventory_movements
+    (company_id, warehouse_id, variant_id, qty, reason, source_entity, source_id, client_uuid, occurred_at)
+  VALUES (v_company, v_wh, v_variant, 10, 'STOCK_RECEIPT', 'assert_fixture', gen_random_uuid(), gen_random_uuid(), now());
+
+  SELECT o.order_id INTO v_order FROM public.fn_create_online_order(
+    v_branch, NULL,
+    jsonb_build_array(jsonb_build_object('variant_id', v_variant, 'qty', 1, 'unit_price', 10)),
+    'STAFF', gen_random_uuid(), v_company) o;
+  PERFORM public.fn_confirm_online_order(v_order, NULL);
+  PERFORM public.fn_ship_online_order(v_order, 'ASSERT');
+  PERFORM public.fn_cancel_online_order(v_order, 'returned by courier');
+
+  SELECT m.reason::text INTO v_reason FROM inventory_movements m
+   WHERE m.source_entity = 'online_order' AND m.source_id = v_order LIMIT 1;
+  IF v_reason IS DISTINCT FROM 'ORDER_RETURN' THEN
+    RAISE EXCEPTION 'ASSERT 19 FAILED: reason % (expected ORDER_RETURN)', coalesce(v_reason, 'none');
+  END IF;
+  RAISE NOTICE 'ASSERT 19 PASS: cancelling a SHIPPED order wrote ORDER_RETURN';
+  RAISE EXCEPTION 'ROLLBACK_ASSERTION_19';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'ROLLBACK_ASSERTION_19' THEN RAISE; END IF;
+END $$;
+
+\echo '--- 20. the five Phase-5b orchestrators are definer-only ---'
+DO $$
+DECLARE missing text; leaked text;
+BEGIN
+  SELECT string_agg(f.name, ', ') INTO missing
+    FROM (VALUES ('fn_close_cashbox'), ('fn_correct_attendance'),
+                 ('fn_create_online_order'), ('fn_deliver_online_order'),
+                 ('fn_cancel_online_order')) AS f(name)
+   WHERE NOT EXISTS (
+           SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'public' AND p.proname = f.name AND p.prosecdef);
+  IF missing IS NOT NULL THEN
+    RAISE EXCEPTION 'ASSERT 20 FAILED: not SECURITY DEFINER: %', missing;
+  END IF;
+
+  SELECT string_agg(p.proname, ', ') INTO leaked
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public'
+     AND p.proname IN ('fn_close_cashbox', 'fn_correct_attendance',
+                       'fn_create_online_order', 'fn_deliver_online_order',
+                       'fn_cancel_online_order')
+     AND (p.proacl IS NULL
+          OR EXISTS (SELECT 1 FROM unnest(p.proacl) a WHERE a::text LIKE '=X%'));
+  IF leaked IS NOT NULL THEN
+    RAISE EXCEPTION 'ASSERT 20 FAILED: PUBLIC can execute %', leaked;
+  END IF;
+  RAISE NOTICE 'ASSERT 20 PASS: 5/5 definer-only, no PUBLIC grant';
+END $$;
+
+\echo 'api_rls: 20/20 PASS'

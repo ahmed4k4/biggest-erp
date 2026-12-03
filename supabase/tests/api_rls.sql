@@ -19,7 +19,7 @@
 \pset pager off
 \set QUIET on
 
-\echo 'api_rls: 20 assertions'
+\echo 'api_rls: 25 assertions'
 
 -- ── Fixtures ───────────────────────────────────────────────────────────────
 -- Captured as the owner, before any role switch, because a downgraded session
@@ -696,4 +696,221 @@ BEGIN
   RAISE NOTICE 'ASSERT 20 PASS: 5/5 definer-only, no PUBLIC grant';
 END $$;
 
-\echo 'api_rls: 20/20 PASS'
+\echo '--- 21. fn_process_return refuses another branch ---'
+-- Returns have no Phase-3 guards at all, so the scope check inside the function is
+-- the only thing standing between a cashier and another branch's sales.
+DO $$
+DECLARE
+  v_company uuid := (SELECT id FROM companies WHERE slug = 'biggest');
+  v_branch_a uuid := (SELECT id FROM branches WHERE company_id = v_company ORDER BY code LIMIT 1);
+  v_branch_b uuid := (SELECT id FROM branches WHERE company_id = v_company ORDER BY code OFFSET 1 LIMIT 1);
+  v_sale uuid;
+  v_line uuid;
+  v_err  text;
+  v_actor uuid := (SELECT id FROM users WHERE company_id = v_company AND is_owner LIMIT 1);
+BEGIN
+  SELECT id INTO v_sale FROM sales WHERE company_id = v_company ORDER BY created_at DESC LIMIT 1;
+  IF v_sale IS NULL THEN
+    RAISE NOTICE 'ASSERT 21 SKIP: no sale to test against';
+    RETURN;
+  END IF;
+  SELECT id INTO v_line FROM sale_lines WHERE sale_id = v_sale LIMIT 1;
+
+  -- Move the sale to branch B, then act as a manager of branch A only.
+  UPDATE sales SET branch_id = v_branch_b WHERE id = v_sale;
+  PERFORM set_config('request.jwt.claims', json_build_object(
+    'sub', v_actor, 'app_metadata', json_build_object(
+      'company_id', v_company, 'user_id', v_actor,
+      'roles', json_build_array('BRANCH_MANAGER'), 'branch_ids', json_build_array(v_branch_a)
+    ))::text, true);
+
+  BEGIN
+    PERFORM public.fn_process_return(
+      v_sale, jsonb_build_array(jsonb_build_object('sale_line_id', v_line, 'qty', 1)),
+      'assertion: cross-branch', gen_random_uuid());
+    RAISE EXCEPTION 'ASSERT 21 FAILED: a manager returned a sale from another branch';
+  EXCEPTION WHEN raise_exception THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    IF v_err <> 'SCOPE_VIOLATION' THEN
+      RAISE EXCEPTION 'ASSERT 21 FAILED: raised % (expected SCOPE_VIOLATION)', v_err;
+    END IF;
+  END;
+  RAISE NOTICE 'ASSERT 21 PASS: cross-branch return raised SCOPE_VIOLATION';
+  RAISE EXCEPTION 'ROLLBACK_ASSERTION_21';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'ROLLBACK_ASSERTION_21' THEN RAISE; END IF;
+END $$;
+
+\echo '--- 22. fn_process_return restores exactly the returned qty ---'
+DO $$
+DECLARE
+  v_company uuid := (SELECT id FROM companies WHERE slug = 'biggest');
+  v_branch  uuid := (SELECT id FROM branches WHERE company_id = v_company ORDER BY code LIMIT 1);
+  v_sale  uuid;
+  v_line  uuid;
+  v_wh    uuid;
+  v_var   uuid;
+  v_before bigint;
+  v_after  bigint;
+  v_qty   int;
+  v_actor uuid := (SELECT id FROM users WHERE company_id = v_company AND is_owner LIMIT 1);
+BEGIN
+  SELECT s.id, sl.id, s.warehouse_id, sl.variant_id, sl.qty
+    INTO v_sale, v_line, v_wh, v_var, v_qty
+    FROM sales s JOIN sale_lines sl ON sl.sale_id = s.id
+   WHERE s.company_id = v_company AND s.state = 'POSTED'
+     AND s.happened_at_device > now() - interval '14 days'
+   ORDER BY s.created_at DESC LIMIT 1;
+  IF v_sale IS NULL THEN
+    RAISE NOTICE 'ASSERT 22 SKIP: no returnable sale';
+    RETURN;
+  END IF;
+
+  SELECT coalesce(sum(qty), 0) INTO v_before FROM inventory_movements
+   WHERE variant_id = v_var AND warehouse_id = v_wh;
+
+  PERFORM set_config('request.jwt.claims', json_build_object(
+    'sub', v_actor, 'app_metadata', json_build_object(
+      'company_id', v_company, 'user_id', v_actor,
+      'roles', json_build_array('BRANCH_MANAGER'), 'branch_ids', json_build_array(v_branch)
+    ))::text, true);
+
+  PERFORM public.fn_process_return(
+    v_sale, jsonb_build_array(jsonb_build_object('sale_line_id', v_line, 'qty', 1)),
+    'assertion: stock restored', gen_random_uuid());
+
+  SELECT coalesce(sum(qty), 0) INTO v_after FROM inventory_movements
+   WHERE variant_id = v_var AND warehouse_id = v_wh;
+  IF v_after <> v_before + 1 THEN
+    RAISE EXCEPTION 'ASSERT 22 FAILED: stock moved by % (expected +1)', v_after - v_before;
+  END IF;
+  RAISE NOTICE 'ASSERT 22 PASS: a one-unit return restored exactly one unit';
+  RAISE EXCEPTION 'ROLLBACK_ASSERTION_22';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'ROLLBACK_ASSERTION_22' THEN RAISE; END IF;
+END $$;
+
+\echo '--- 23. fn_pickup_online_order refuses another branch ---'
+DO $$
+DECLARE
+  v_company uuid := (SELECT id FROM companies WHERE slug = 'biggest');
+  v_branch_a uuid := (SELECT id FROM branches WHERE company_id = v_company ORDER BY code LIMIT 1);
+  v_branch_b uuid := (SELECT id FROM branches WHERE company_id = v_company ORDER BY code OFFSET 1 LIMIT 1);
+  v_order uuid;
+  v_err   text;
+  v_actor uuid := (SELECT id FROM users WHERE company_id = v_company AND is_owner LIMIT 1);
+BEGIN
+  -- A PICKUP order whose counter is branch B.
+  INSERT INTO online_orders
+    (company_id, branch_id, state, order_number, subtotal, shipping, total,
+     happened_at_device, happened_at_server, client_uuid, fulfillment_type, pickup_branch_id)
+  VALUES (v_company, v_branch_b, 'CONFIRMED','ASSERT-23', 0, 0, 0, now(), now(),
+          gen_random_uuid(), 'PICKUP', v_branch_b)
+  RETURNING id INTO v_order;
+
+  PERFORM set_config('request.jwt.claims', json_build_object(
+    'sub', v_actor, 'app_metadata', json_build_object(
+      'company_id', v_company, 'user_id', v_actor,
+      'roles', json_build_array('BRANCH_MANAGER'), 'branch_ids', json_build_array(v_branch_a)
+    ))::text, true);
+
+  BEGIN
+    PERFORM public.fn_pickup_online_order(v_order, gen_random_uuid());
+    RAISE EXCEPTION 'ASSERT 23 FAILED: picked up an order at another branch';
+  EXCEPTION WHEN raise_exception THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    IF v_err <> 'SCOPE_VIOLATION' THEN
+      RAISE EXCEPTION 'ASSERT 23 FAILED: raised % (expected SCOPE_VIOLATION)', v_err;
+    END IF;
+  END;
+  RAISE NOTICE 'ASSERT 23 PASS: pickup at a foreign branch raised SCOPE_VIOLATION';
+  RAISE EXCEPTION 'ROLLBACK_ASSERTION_23';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'ROLLBACK_ASSERTION_23' THEN RAISE; END IF;
+END $$;
+
+\echo '--- 24. fn_record_attendance validates the device and the tenant ---'
+DO $$
+DECLARE
+  v_company uuid := (SELECT id FROM companies WHERE slug = 'biggest');
+  v_other   uuid := (SELECT id FROM companies WHERE slug = 'acme');
+  v_user    uuid := (SELECT id FROM users WHERE company_id = v_company ORDER BY phone LIMIT 1);
+  v_acme_user uuid;
+  v_device  uuid := (SELECT id FROM devices WHERE company_id = v_company AND status='ACTIVE' ORDER BY created_at LIMIT 1);
+  v_err     text;
+BEGIN
+  -- (a) no device claim -> DEVICE_REQUIRED
+  PERFORM set_config('request.jwt.claims', json_build_object(
+    'sub', v_user, 'app_metadata', json_build_object(
+      'company_id', v_company, 'user_id', v_user,
+      'roles', json_build_array('SYS_ADMIN'), 'branch_ids', '[]'::jsonb
+    ))::text, true);
+  BEGIN
+    PERFORM public.fn_record_attendance(v_user, 'IN', NULL, gen_random_uuid());
+    RAISE EXCEPTION 'ASSERT 24 FAILED: a user token recorded a punch';
+  EXCEPTION WHEN raise_exception THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    IF v_err <> 'DEVICE_REQUIRED' THEN
+      RAISE EXCEPTION 'ASSERT 24 FAILED: raised % (expected DEVICE_REQUIRED)', v_err;
+    END IF;
+  END;
+
+  -- (b) a device of another company -> SCOPE_VIOLATION
+  INSERT INTO users (company_id, phone, full_name_ar, full_name_en, pin_hash, is_owner)
+  VALUES (v_other, '+201099998888', 'أكمي', 'ACME', 'x', false)
+  ON CONFLICT DO NOTHING
+  RETURNING id INTO v_acme_user;
+  IF v_acme_user IS NULL THEN
+    SELECT id INTO v_acme_user FROM users WHERE company_id = v_other LIMIT 1;
+  END IF;
+
+  PERFORM set_config('request.jwt.claims', json_build_object(
+    'sub', v_device, 'app_metadata', json_build_object(
+      'company_id', v_company, 'user_id', v_device,
+      'roles', json_build_array('DEVICE'), 'branch_ids', '[]'::jsonb,
+      'branch_id', (SELECT branch_id FROM devices WHERE id = v_device),
+      'device_id', v_device
+    ))::text, true);
+  BEGIN
+    PERFORM public.fn_record_attendance(v_acme_user, 'IN', NULL, gen_random_uuid());
+    RAISE EXCEPTION 'ASSERT 24 FAILED: punched an employee of another company';
+  EXCEPTION WHEN raise_exception THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    IF v_err <> 'ATTENDANCE_USER_OUT_OF_SCOPE' THEN
+      RAISE EXCEPTION 'ASSERT 24 FAILED: raised % (expected ATTENDANCE_USER_OUT_OF_SCOPE)', v_err;
+    END IF;
+  END;
+  RAISE NOTICE 'ASSERT 24 PASS: no device -> DEVICE_REQUIRED; foreign employee -> out of scope';
+  RAISE EXCEPTION 'ROLLBACK_ASSERTION_24';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'ROLLBACK_ASSERTION_24' THEN RAISE; END IF;
+END $$;
+
+\echo '--- 25. the four Phase-6 orchestrators are definer-only ---'
+DO $$
+DECLARE missing text; leaked text;
+BEGIN
+  SELECT string_agg(f.name, ', ') INTO missing
+    FROM (VALUES ('fn_process_return'), ('fn_cashbox_report'),
+                 ('fn_pickup_online_order'), ('fn_record_attendance')) AS f(name)
+   WHERE NOT EXISTS (
+           SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'public' AND p.proname = f.name AND p.prosecdef);
+  IF missing IS NOT NULL THEN
+    RAISE EXCEPTION 'ASSERT 25 FAILED: not SECURITY DEFINER: %', missing;
+  END IF;
+
+  SELECT string_agg(p.proname, ', ') INTO leaked
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public'
+     AND p.proname IN ('fn_process_return', 'fn_cashbox_report',
+                       'fn_pickup_online_order', 'fn_record_attendance')
+     AND (p.proacl IS NULL
+          OR EXISTS (SELECT 1 FROM unnest(p.proacl) a WHERE a::text LIKE '=X%'));
+  IF leaked IS NOT NULL THEN
+    RAISE EXCEPTION 'ASSERT 25 FAILED: PUBLIC can execute %', leaked;
+  END IF;
+  RAISE NOTICE 'ASSERT 25 PASS: 4/4 definer-only, no PUBLIC grant';
+END $$;
+
+\echo 'api_rls: 25/25 PASS'

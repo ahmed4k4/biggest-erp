@@ -41,11 +41,14 @@ export interface OnlineOrderRow {
   customer_id: string | null;
   total: string;
   created_at: string;
+  fulfillment_type: string;
+  pickup_branch_id: string | null;
 }
 
 const ORDER_COLUMNS = `
   id, order_number, state::text AS state, branch_id, customer_id,
-  total::text AS total, created_at::text AS created_at
+  total::text AS total, created_at::text AS created_at,
+  fulfillment_type, pickup_branch_id
 `;
 
 export async function findOrder(sql: Sql, id: string): Promise<OnlineOrderRow | null> {
@@ -76,6 +79,8 @@ export async function createOrderStaff(
     customer_id?: string | null;
     lines: { variant_id: string; qty: number; unit_price: number }[];
     client_uuid: string;
+    fulfillment_type?: "DELIVERY" | "PICKUP";
+    pickup_branch_id?: string | null;
   },
 ): Promise<OnlineOrderResult> {
   assertStaff(claims);
@@ -84,7 +89,8 @@ export async function createOrderStaff(
       const rows = await sql<{ order_id: string; status: string; order_number: string }[]>`
         SELECT * FROM fn_create_online_order(
           ${body.branch_id}::uuid, ${body.customer_id ?? null}::uuid, ${sql.json(body.lines)},
-          'STAFF', ${body.client_uuid}::uuid)
+          'STAFF', ${body.client_uuid}::uuid, NULL::uuid,
+          ${body.fulfillment_type ?? "DELIVERY"}, ${body.pickup_branch_id ?? null}::uuid)
       `;
       const row = rows[0]!;
       const order = await findOrder(sql, row.order_id);
@@ -149,7 +155,7 @@ export async function createOrderStorefront(
   }
 }
 
-type Transition = "confirm" | "ship" | "deliver" | "cancel";
+type Transition = "confirm" | "ship" | "deliver" | "cancel" | "pickup";
 
 /** Staff: one of the four lifecycle transitions. */
 export async function transitionOrder(
@@ -172,8 +178,11 @@ export async function transitionOrder(
             : action === "deliver"
               ? await sql<{ order_id: string; status: string }[]>`
                   SELECT * FROM fn_deliver_online_order(${orderId}::uuid)`
-              : await sql<{ order_id: string; status: string }[]>`
-                  SELECT * FROM fn_cancel_online_order(${orderId}::uuid, ${extra.reason ?? "cancelled"})`;
+              : action === "pickup"
+                ? await sql<{ order_id: string; status: string }[]>`
+                    SELECT * FROM fn_pickup_online_order(${orderId}::uuid, NULL)`
+                : await sql<{ order_id: string; status: string }[]>`
+                    SELECT * FROM fn_cancel_online_order(${orderId}::uuid, ${extra.reason ?? "cancelled"})`;
 
       const row = rows[0]!;
       const order = await findOrder(sql, row.order_id);

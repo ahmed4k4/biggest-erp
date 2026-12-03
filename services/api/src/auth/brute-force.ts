@@ -181,3 +181,74 @@ export async function resetLoginLimitsKv(kv: KVNamespaceLike | undefined): Promi
     }
   }
 }
+
+/* ─────────────────────── per-ASN (autonomous system) ───────────────────── */
+
+/**
+ * Failures per ASN before the whole network is throttled.
+ *
+ * 50 is ten times the per-IP limit on purpose: one address is a person or a
+ * terminal, one ASN is an ISP or a mobile carrier with thousands of subscribers.
+ * This bucket exists for the case neither of the other two can see — a botnet or a
+ * proxy pool rotating both the phone number and the address while staying inside
+ * one provider. It is **additive**: a request must clear all three buckets.
+ */
+const MAX_ASN_FAILURES = 50;
+
+export async function checkLoginAsnLimit(
+  kv: KVNamespaceLike | undefined,
+  asn: string,
+  now = Date.now(),
+): Promise<BruteForceResult> {
+  if (!asn) return { limited: false, retryAfterSeconds: 0 };
+  const bucketKey = `login_asn:${asn}`;
+
+  if (kv) {
+    const raw = await kv.get(bucketKey);
+    if (!raw) return { limited: false, retryAfterSeconds: 0 };
+    const bucket = JSON.parse(raw) as Bucket;
+    if (bucket.resetAt > now && bucket.count >= MAX_ASN_FAILURES) {
+      return { limited: true, retryAfterSeconds: Math.ceil((bucket.resetAt - now) / 1000) };
+    }
+    return { limited: false, retryAfterSeconds: 0 };
+  }
+
+  const bucket = memory.get(bucketKey);
+  if (bucket && bucket.resetAt > now && bucket.count >= MAX_ASN_FAILURES) {
+    return { limited: true, retryAfterSeconds: Math.ceil((bucket.resetAt - now) / 1000) };
+  }
+  return { limited: false, retryAfterSeconds: 0 };
+}
+
+/** Count one login attempt against an ASN. */
+export async function recordLoginAsnAttempt(
+  kv: KVNamespaceLike | undefined,
+  asn: string,
+  now = Date.now(),
+): Promise<void> {
+  if (!asn) return;
+  const bucketKey = `login_asn:${asn}`;
+
+  if (kv) {
+    const raw = await kv.get(bucketKey);
+    const bucket: Bucket = raw
+      ? (JSON.parse(raw) as Bucket)
+      : { count: 0, resetAt: now + WINDOW_MS };
+    if (bucket.resetAt <= now) {
+      bucket.count = 0;
+      bucket.resetAt = now + WINDOW_MS;
+    }
+    bucket.count += 1;
+    await kv.put(bucketKey, JSON.stringify(bucket), {
+      expirationTtl: Math.ceil((bucket.resetAt - now) / 1000),
+    });
+    return;
+  }
+
+  const bucket = memory.get(bucketKey);
+  if (!bucket || bucket.resetAt <= now) {
+    memory.set(bucketKey, { count: 1, resetAt: now + WINDOW_MS });
+    return;
+  }
+  bucket.count += 1;
+}

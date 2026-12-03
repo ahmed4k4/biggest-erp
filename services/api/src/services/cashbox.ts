@@ -124,3 +124,58 @@ export async function closeCashbox(
     throw asApiError(error);
   }
 }
+
+/* ───────────────────────────── report ──────────────────────────────────── */
+
+export interface CashboxReport {
+  session_id: string;
+  branch_id: string;
+  cashbox_id: string;
+  opened_at: string;
+  closed_at: string | null;
+  is_open: boolean;
+  opening_balance: string;
+  expected_cash: string;
+  counted_closing: string | null;
+  difference: string | null;
+  sales_count: number;
+  returns_count: number;
+  expenses_count: number;
+  breakdown: { kind: string; count: number; amount: string }[];
+}
+
+/** Roles that may read a till's report. Mirrors `cashbox.read`. */
+const REPORT_ROLES = new Set(["BRANCH_MANAGER", "ACCOUNTANT", "SYS_ADMIN", "SYS_SUPER_ADMIN"]);
+
+/**
+ * The whole report in one call.
+ *
+ * `fn_cashbox_report` is one `SECURITY DEFINER` function returning one JSON
+ * document, replacing the five queries plus one-per-kind that the POS screen used
+ * to issue. The scope check is inside the function; this wrapper exists so the
+ * route gets a typed object and a 403 shaped like the rest of the API.
+ */
+export async function cashboxReport(
+  env: Pick<Bindings, "DATABASE_URL">,
+  claims: Claims,
+  sessionId: string,
+): Promise<CashboxReport> {
+  const allowed =
+    claims.app_metadata.is_owner === true || claims.app_metadata.roles.some((r) => REPORT_ROLES.has(r));
+  if (!allowed) {
+    throw Errors.forbidden("Only a branch manager or an accountant may read a till report.", "REPORT_FORBIDDEN");
+  }
+
+  try {
+    return await withRole(env, claims, async (sql) => {
+      const rows = await sql<{ report: CashboxReport }[]>`
+        SELECT fn_cashbox_report(${sessionId}::uuid) AS report
+      `;
+      const report = rows[0]?.report;
+      if (!report) throw Errors.notFound("Cashbox session");
+      return report;
+    });
+  } catch (error) {
+    throw asApiError(error);
+  }
+}

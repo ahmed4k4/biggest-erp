@@ -1,4 +1,4 @@
-<!-- updated: 2026-12-03T12:40:00+02:00 -->
+<!-- updated: 2026-12-03T15:10:00+02:00 -->
 
 # QUESTIONS — open questions for the reviewer
 
@@ -10,7 +10,33 @@
 
 ---
 
-## Q6 (BLOCKING — human action) — merge the `v0.4.0` release PR
+> **Q6 IS RESOLVED — the PR was merged.** `origin/main` moved from `7144600` to
+> **`0c705b7`**, a squash commit (`release: v0.4.0 — Phase 4 (API worker) (#1)`,
+> single parent). `v0.4.0` was tagged on `main` on 2026-12-03 and `develop` was
+> back-merged; `release/v0.4.0` was deleted locally and on the remote.
+> **Q7 is the new open action:** merge `release/v0.5.0` (Phase 5).
+
+## Q7 (BLOCKING — human action) — merge the `v0.5.0` release PR
+
+**URL:**
+
+https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.5.0
+
+**Exact steps:**
+
+1. Open the URL and create the PR. Title:
+   `release: v0.5.0 — Phase 5 (Sales, Transfers, Orders)`. Body:
+   `handoff/PR-v0.5.0.md`.
+2. Wait for CI green — `gates`, `smoke`, `security`.
+3. **Squash and merge** (Q4: never a merge commit; ADR-002).
+4. Reply **"PR merged"**.
+
+**What happens next.** The next session runs: `git checkout main && git pull`,
+`git tag -a v0.5.0`, `git push origin v0.5.0`, back-merge `main` into `develop`,
+then delete `release/v0.5.0`. `v0.5.0` is **not** tagged now — a tag must point at
+a commit that exists on `main`.
+
+## Q6 (RESOLVED 2026-12-03) — merge the `v0.4.0` release PR
 
 > **RE-ISSUED 2026-12-03T12:40.** Re-verified again: `git rev-parse origin/main` =
 > **`7144600`** (still `v0.3.0`), so the PR is not merged. `release/v0.4.0` =

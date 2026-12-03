@@ -19,7 +19,7 @@
 \pset pager off
 \set QUIET on
 
-\echo 'api_rls: 25 assertions'
+\echo 'api_rls: 28 assertions'
 
 -- ── Fixtures ───────────────────────────────────────────────────────────────
 -- Captured as the owner, before any role switch, because a downgraded session
@@ -913,4 +913,83 @@ BEGIN
   RAISE NOTICE 'ASSERT 25 PASS: 4/4 definer-only, no PUBLIC grant';
 END $$;
 
-\echo 'api_rls: 25/25 PASS'
+\echo '--- 26. storefront catalogue reads nothing without a tenant ---'
+-- The GUC is the tenant. No GUC must be an error, never an empty catalogue: a
+-- shopper seeing "no products" where the truth is "no tenant" is a silent outage.
+DO $$
+DECLARE v_err text; v_n bigint;
+BEGIN
+  PERFORM set_config('app.storefront_company_id', '', true);
+  BEGIN
+    SELECT count(*) INTO v_n FROM public.fn_storefront_catalog_categories();
+    RAISE EXCEPTION 'ASSERT 26 FAILED: read categories with no tenant';
+  EXCEPTION WHEN raise_exception THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    IF v_err <> 'NO_TENANT_CONTEXT' THEN
+      RAISE EXCEPTION 'ASSERT 26 FAILED: raised % (expected NO_TENANT_CONTEXT)', v_err;
+    END IF;
+  END;
+  RAISE NOTICE 'ASSERT 26 PASS: no tenant -> NO_TENANT_CONTEXT';
+END $$;
+
+\echo '--- 27. storefront catalogue is scoped to the GUC tenant ---'
+DO $$
+DECLARE
+  v_biggest uuid := (SELECT id FROM companies WHERE slug = 'biggest');
+  v_acme    uuid := (SELECT id FROM companies WHERE slug = 'acme');
+  v_models  bigint;
+  v_leak    bigint;
+BEGIN
+  PERFORM set_config('app.storefront_company_id', v_biggest::text, true);
+  SELECT count(*) INTO v_models FROM public.fn_storefront_catalog_models(60, 0, NULL, NULL);
+
+  -- Every returned row must belong to the tenant named in the GUC.
+  SELECT count(*) INTO v_leak
+    FROM public.fn_storefront_catalog_models(60, 0, NULL, NULL) s
+    JOIN models m ON m.id = s.id
+   WHERE m.company_id <> v_biggest;
+  IF v_leak <> 0 THEN
+    RAISE EXCEPTION 'ASSERT 27 FAILED: % rows from another tenant', v_leak;
+  END IF;
+
+  -- Switching the GUC to ACME must not expose biggest's catalogue.
+  PERFORM set_config('app.storefront_company_id', v_acme::text, true);
+  SELECT count(*) INTO v_leak
+    FROM public.fn_storefront_catalog_models(60, 0, NULL, NULL) s
+    JOIN models m ON m.id = s.id
+   WHERE m.company_id = v_biggest;
+  IF v_leak <> 0 THEN
+    RAISE EXCEPTION 'ASSERT 27 FAILED: ACME tenant saw % of biggest''s models', v_leak;
+  END IF;
+
+  PERFORM set_config('app.storefront_company_id', '', true);
+  RAISE NOTICE 'ASSERT 27 PASS: % models for the tenant, 0 cross-tenant (checked both ways)', v_models;
+END $$;
+
+\echo '--- 28. the storefront functions are definer-only ---'
+DO $$
+DECLARE missing text; leaked text;
+BEGIN
+  SELECT string_agg(f.name, ', ') INTO missing
+    FROM (VALUES ('fn_storefront_catalog_categories'), ('fn_storefront_catalog_models'),
+                 ('fn_storefront_catalog_model_details'), ('fn_storefront_tenant')) AS f(name)
+   WHERE NOT EXISTS (
+           SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'public' AND p.proname = f.name AND p.prosecdef);
+  IF missing IS NOT NULL THEN
+    RAISE EXCEPTION 'ASSERT 28 FAILED: not SECURITY DEFINER: %', missing;
+  END IF;
+
+  SELECT string_agg(p.proname, ', ') INTO leaked
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public'
+     AND p.proname LIKE 'fn_storefront_%'
+     AND (p.proacl IS NULL
+          OR EXISTS (SELECT 1 FROM unnest(p.proacl) a WHERE a::text LIKE '=X%'));
+  IF leaked IS NOT NULL THEN
+    RAISE EXCEPTION 'ASSERT 28 FAILED: PUBLIC can execute %', leaked;
+  END IF;
+  RAISE NOTICE 'ASSERT 28 PASS: 4/4 definer-only, no PUBLIC grant';
+END $$;
+
+\echo 'api_rls: 28/28 PASS'

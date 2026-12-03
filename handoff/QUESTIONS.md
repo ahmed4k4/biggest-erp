@@ -1,4 +1,4 @@
-<!-- updated: 2026-12-01T09:15:00+02:00 -->
+<!-- updated: 2026-12-03T12:40:00+02:00 -->
 
 # QUESTIONS — open questions for the reviewer
 
@@ -12,10 +12,11 @@
 
 ## Q6 (BLOCKING — human action) — merge the `v0.4.0` release PR
 
-> **RE-ISSUED 2026-12-01T09:15.** Re-verified this session:
-> `git rev-parse origin/main` = **`7144600`** (still `v0.3.0`), so the PR is not
-> merged. `release/v0.4.0` = `701c187` is untouched and `v0.4.0` is **not**
-> tagged. Nothing is lost — the release is one click away.
+> **RE-ISSUED 2026-12-03T12:40.** Re-verified again: `git rev-parse origin/main` =
+> **`7144600`** (still `v0.3.0`), so the PR is not merged. `release/v0.4.0` =
+> `701c187` is untouched and `v0.4.0` is **not** tagged. Nothing is lost — the
+> release is one click away, and `develop` has since moved on to Phase 5 Part 2,
+> which ships in a *later* release, not this tag.
 
 **URL:**
 

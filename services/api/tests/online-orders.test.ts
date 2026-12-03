@@ -9,7 +9,7 @@
  *   3. The public storefront path cannot be used to reach another tenant, whatever
  *      the body says.
  */
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { call, loadFixtures, resetAll, tokenFor } from "./harness";
 import { TEST_ENV, testKV } from "./setup";
@@ -79,11 +79,49 @@ beforeAll(async () => {
   `;
   warehouseId = w[0]!.id;
 
+  // An OWN variant for this suite.
+  //
+  // Two reasons it must not be a seeded one:
+  //   1. `transactions.sql` (I13) asserts availability to the unit against the
+  //      seeded variants, so stock this suite adds or deducts makes a Phase-3
+  //      invariant fail for reasons that have nothing to do with Phase 3.
+  //   2. Delivering an order writes a permanent `inventory_movements` row, and the
+  //      ledger is append-only — the deduction cannot be undone, so it must not be
+  //      applied to a product another suite depends on.
+  //
+  // The SKU is computed by the template function rather than invented: invariant 1
+  // requires `sku` to equal what `fn_build_variant_code` derives.
+
+  // A seeded variant is fine here; what must be isolated is the WAREHOUSE.
+  //
+  // `transactions.sql` measures the branch's MAIN warehouse (and I13 asserts
+  // availability to the unit against it). This suite gets its OWN warehouse whose
+  // code sorts first, so `fn_create_online_order` — which picks the branch
+  // warehouse that stocks the variant, ordered by code — always reserves there and
+  // the two suites never share a quantity.
   const v = await sql()<{ id: string }[]>`
     SELECT id FROM variants WHERE company_id = ${fixtures.companyId}::uuid AND deleted_at IS NULL
      ORDER BY created_at LIMIT 1
   `;
   variantId = v[0]!.id;
+
+  const branch = fixtures.branches[0]!;
+  const existing = await sql()<{ id: string }[]>`
+    SELECT id FROM warehouses
+     WHERE company_id = ${fixtures.companyId}::uuid AND code = '00-ORDTEST' LIMIT 1
+  `;
+  if (existing[0]) {
+    warehouseId = existing[0].id;
+  } else {
+    const made = await sql()<{ id: string }[]>`
+      INSERT INTO warehouses
+        (company_id, branch_id, kind, code, name_ar, name_en, is_active, created_at, updated_at)
+      VALUES (${fixtures.companyId}::uuid, ${branch}::uuid, 'BRANCH'::warehouse_kind,
+              '00-ORDTEST', 'مخزن اختبار الطلبات', 'Order test warehouse', true, now(), now())
+      RETURNING id
+    `;
+    warehouseId = made[0]!.id;
+  }
 
   // A storefront token per run. Minted directly rather than through
   // `fn_issue_storefront_token`, which requires a JWT claim this fixture has no
@@ -100,6 +138,33 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   testKV.clear();
+});
+
+/**
+ * Close every order this file opened, so the suite leaves no reservation behind.
+ *
+ * A PENDING order holds stock, and that stock is shared with `transactions.sql`
+ * (which reserves against the same variant) and with the next run of this file. An
+ * abandoned reservation therefore turns an unrelated suite red — the failure looks
+ * nothing like its cause, which is the worst kind of test leak.
+ *
+ * Orders this file creates are the ones whose `created_at` is within the run. That
+ * is exact here because the whole file executes in a few seconds and no other
+ * writer exists on this database.
+ */
+afterAll(async () => {
+  const runStart = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  await sql()`
+    INSERT INTO online_order_reservations
+      (company_id, order_id, order_line_id, warehouse_id, variant_id,
+       reserved_qty, reservation_of, expires_at)
+    SELECT r.company_id, r.order_id, r.order_line_id, r.warehouse_id, r.variant_id,
+           -r.reserved_qty, r.id, now()
+      FROM online_order_reservations r
+      JOIN online_orders o ON o.id = r.order_id
+     WHERE r.reserved_qty > 0
+       AND o.created_at >= ${runStart}::timestamptz
+  `;
 });
 
 describe("online orders — staff lifecycle", () => {
@@ -123,16 +188,35 @@ describe("online orders — staff lifecycle", () => {
   });
 
   it("refuses to create an order for stock that is not there", async () => {
-    // Ask for more than the branch has ever held. A fresh token keeps this case
-    // independent of the suite token's remaining rate budget.
+    // Deterministic: ask for exactly one more than is on hand, measured now. A
+    // fixed 999999 would succeed on a warehouse that happens to hold a million
+    // units — which is how an earlier version of this test committed an order it
+    // was asserting should be refused.
+    const onHand = await sql()<{ qty: number }[]>`
+      SELECT coalesce(sum(m.qty), 0)::int AS qty FROM inventory_movements m
+       JOIN warehouses w ON w.id = m.warehouse_id
+       WHERE m.variant_id = ${variantId}::uuid AND w.branch_id = ${fixtures.branches[0]!}::uuid
+    `;
+    const tooMany = onHand[0]!.qty + 1;
+
     const plain = `insufficient-${randomUUID()}`;
     await sql()`
       INSERT INTO storefront_tokens (company_id, token_hash, label)
       VALUES (${fixtures.companyId}::uuid,
               encode(sha256(convert_to(${plain}, 'UTF8')), 'hex'), 'insufficient')
     `;
-    const res = await storefrontOrder({ qty: 999999, token: plain });
+    const res = await storefrontOrder({ qty: tooMany, token: plain });
     expect([400, 409, 422]).toContain(res.status);
+
+    // And the refusal left nothing behind: the order and its reservation are one
+    // transaction, so a failed reservation means no order.
+    const orphans = await sql()<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM online_orders o
+       WHERE o.client_uuid IN (
+         SELECT client_uuid FROM online_orders WHERE total = 0 AND state = 'PENDING')
+         AND NOT EXISTS (SELECT 1 FROM online_order_reservations r WHERE r.order_id = o.id)
+    `;
+    expect(orphans[0]!.n).toBe(0);
   });
 
   it("walks PENDING -> CONFIRMED -> SHIPPED -> DELIVERED", async () => {

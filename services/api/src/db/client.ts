@@ -101,11 +101,15 @@ export async function withRole<T>(
 /**
  * Owner-role access. **Bypasses RLS.** Use only where the tenant is unknown.
  *
- * Call sites (audited, D-49):
- *   1. `login`   — find the user by phone before a company is known.
- *   2. `refresh` — look the refresh-token hash up; the row carries the tenant.
- *   3. `devices` — resolve a device by token hash at sync start.
- *   4. `seed/test` — fixture loading, never reachable from an HTTP route.
+ * Call sites (audited, D-49; extended by D-66):
+ *   1. `login`      — find the user by phone before a company is known.
+ *   2. `refresh`    — look the refresh-token hash up; the row carries the tenant.
+ *   3. `devices`    — resolve a device by token hash at sync start.
+ *   4. `storefront` — resolve a PUBLIC storefront token to its company before any
+ *                     order row is written; the tenant is then pinned in a
+ *                     transaction-local GUC (0025). There is no JWT on this path at
+ *                     all, which is why the role cannot be `authenticated` yet.
+ *   (5. `seed/test` — fixture loading, never reachable from an HTTP route.)
  */
 export async function withSystem<T>(
   env: Pick<Bindings, "DATABASE_URL">,

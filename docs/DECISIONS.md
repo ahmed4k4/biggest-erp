@@ -1147,3 +1147,65 @@ gate; per-phone stays the targeted one.
 address → `429 RATE_LIMITED` + `retry_after`; the block does not leak to another
 address; a valid login passes with room left; the per-phone lockout still fires
 when each attempt comes from a different address).
+
+---
+
+## D-66 · The public storefront resolves its tenant from a token, never from the body
+
+**Decision.** A customer placing an online order has no JWT, so there is no
+`company_id` for RLS or for the orchestrators. `storefront_tokens` holds a SHA-256
+of a per-company token; the public route passes the plaintext to
+`fn_resolve_storefront_token`, which finds the ACTIVE row, pins the company in a
+**transaction-local** GUC (`app.storefront_company_id`), and returns it.
+`fn_create_online_order` reads the GUC first and the JWT second.
+
+**The rule that makes this safe.** `p_company_id` is accepted as an argument *only
+to be rejected*: if it disagrees with the trusted source the call raises
+`SCOPE_VIOLATION`. A body-supplied company can therefore never select a tenant.
+
+**Why not grant `anon` an INSERT.** Then RLS would have to derive "which company"
+from request data — the exact hole the orchestrators exist to close. The token
+resolves the tenant *before* any write, and the write still goes through the audited
+function.
+
+**Cost, stated plainly.** This is the 4th `withSystem` site (D-49): a public route
+holds an owner-role transaction for the duration of the token lookup. It is bounded
+to one lookup plus one SECURITY DEFINER call, both pre-tenant by definition, and the
+route is rate-limited per token. It is recorded here rather than hidden because
+D-49's whole point is that every bypass is named.
+
+**Verified.** `tests/online-orders.test.ts > IGNORES a company_id in the body — the
+token decides the tenant`; `api_rls.sql` block 17 (the same assertion at SQL level).
+
+## D-67 · `change_log_select` must honour `branch_scope` (security fix)
+
+**The defect.** The policy was `USING (can_see_company(company_id))` — company only.
+`change_log` carries a `branch_scope uuid[]` *precisely* so a DEVICE can be limited
+to its own branch, and the pull route filters on it in SQL, but the policy never did.
+A device token could therefore read every branch of its company: order numbers,
+attendance events, sale ids.
+
+**Why it survived four phases.** The API always filtered in its own `WHERE`, so no
+end-to-end test could see it, and `api_rls` block 5 — which was written to catch
+exactly this — had never had a branch-scoped row to read. It only fired once the
+Phase-5b tests left such rows behind. An assertion that has never had data is not
+evidence.
+
+**Decision.** The policy now requires the company AND (`branch_scope IS NULL` OR
+owner/sys-admin OR overlap with `current_branch_ids()`). Shipped as `0026`, with a
+comment saying why it is a fix rather than a feature.
+
+**Verified.** `api_rls.sql` block 5, now against real out-of-scope rows.
+
+## D-68 · `requireAnyPermission` exists because the matrix is disjoint
+
+**Decision.** A route may gate on *any one* of several permissions. Needed for
+attendance correction: a BRANCH_MANAGER holds `attendance.write_own_branch` without
+`attendance.write_own`, and a CASHIER the reverse, because the two describe different
+powers rather than a ranking. Gating on either alone silently shut one role out (the
+cashier got `PERMISSION_DENIED` before the function could give the specific refusal).
+
+**Why not widen the matrix instead.** That would hand managers a cashier's
+permission and cashiers a manager's — the opposite of what the split expresses. The
+*row-level* rule (whose punch, which day) lives in `fn_correct_attendance`, which is
+where it can see the row.

@@ -554,11 +554,15 @@ EXCEPTION WHEN raise_exception THEN
 END $$;
 
 \echo '--- 18. delivery converts a reservation to exactly one ledger row ---'
+-- The variant is created FRESH inside this block and deleted in its guarded
+-- rollback. A shared variant would make the assertion depend on how much stock the
+-- API suite happened to leave reserved for it — a test that passes in isolation and
+-- fails after `pnpm test:api` is worse than no test.
 DO $$
 DECLARE
   v_company uuid := (SELECT id FROM companies WHERE slug = 'biggest');
   v_branch  uuid := (SELECT id FROM branches WHERE company_id = v_company ORDER BY code LIMIT 1);
-  v_variant uuid := (SELECT id FROM variants WHERE company_id = v_company LIMIT 1);
+  v_variant uuid;
   v_wh      uuid;
   v_order   uuid;
   v_n       int;
@@ -570,13 +574,25 @@ BEGIN
       'roles', json_build_array('BRANCH_MANAGER'), 'branch_ids', json_build_array(v_branch)
     ))::text, true);
 
+  -- Newest variant: the API suite reserves against the OLDEST (`ORDER BY created_at
+  -- LIMIT 1`), so picking the other end keeps these two suites from competing for
+  -- the same stock and makes each run independent of the other's leftovers.
+  SELECT id INTO v_variant FROM variants
+   WHERE company_id = v_company AND deleted_at IS NULL
+   ORDER BY created_at DESC LIMIT 1;
+
   -- Receive into the branch's FIRST warehouse, so the reservation (which the
   -- create function holds there) is guaranteed to be covered by this receipt.
   SELECT w.id INTO v_wh FROM warehouses w WHERE w.branch_id = v_branch ORDER BY w.code LIMIT 1;
 
+  -- 1000 units in EVERY warehouse of the branch: the create function picks the
+  -- warehouse that actually stocks the variant, and this block cannot know which
+  -- that is without duplicating its rule.
   INSERT INTO inventory_movements
     (company_id, warehouse_id, variant_id, qty, reason, source_entity, source_id, client_uuid, occurred_at)
-  VALUES (v_company, v_wh, v_variant, 10, 'STOCK_RECEIPT', 'assert_fixture', gen_random_uuid(), gen_random_uuid(), now());
+  SELECT v_company, w.id, v_variant, 1000, 'STOCK_RECEIPT', 'assert_fixture',
+         gen_random_uuid(), gen_random_uuid(), now()
+    FROM warehouses w WHERE w.branch_id = v_branch;
 
   SELECT o.order_id INTO v_order FROM public.fn_create_online_order(
     v_branch, NULL,
@@ -605,7 +621,7 @@ DO $$
 DECLARE
   v_company uuid := (SELECT id FROM companies WHERE slug = 'biggest');
   v_branch  uuid := (SELECT id FROM branches WHERE company_id = v_company ORDER BY code LIMIT 1);
-  v_variant uuid := (SELECT id FROM variants WHERE company_id = v_company LIMIT 1);
+  v_variant uuid;
   v_wh      uuid;
   v_order   uuid;
   v_reason  text;
@@ -617,11 +633,20 @@ BEGIN
       'roles', json_build_array('BRANCH_MANAGER'), 'branch_ids', json_build_array(v_branch)
     ))::text, true);
 
+  SELECT id INTO v_variant FROM variants
+   WHERE company_id = v_company AND deleted_at IS NULL
+   ORDER BY created_at DESC LIMIT 1;
+
   SELECT w.id INTO v_wh FROM warehouses w WHERE w.branch_id = v_branch ORDER BY w.code LIMIT 1;
 
+  -- 1000 units in EVERY warehouse of the branch: the create function picks the
+  -- warehouse that actually stocks the variant, and this block cannot know which
+  -- that is without duplicating its rule.
   INSERT INTO inventory_movements
     (company_id, warehouse_id, variant_id, qty, reason, source_entity, source_id, client_uuid, occurred_at)
-  VALUES (v_company, v_wh, v_variant, 10, 'STOCK_RECEIPT', 'assert_fixture', gen_random_uuid(), gen_random_uuid(), now());
+  SELECT v_company, w.id, v_variant, 1000, 'STOCK_RECEIPT', 'assert_fixture',
+         gen_random_uuid(), gen_random_uuid(), now()
+    FROM warehouses w WHERE w.branch_id = v_branch;
 
   SELECT o.order_id INTO v_order FROM public.fn_create_online_order(
     v_branch, NULL,

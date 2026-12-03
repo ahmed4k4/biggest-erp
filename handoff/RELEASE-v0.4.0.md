@@ -1,4 +1,4 @@
-<!-- created: 2026-12-01T04:50:00+02:00 -->
+<!-- created: 2026-12-01T04:50:00+02:00 · re-verified: 2026-12-03T12:40:00+02:00 -->
 
 # RELEASE v0.4.0 — Phase 4 (API worker)
 
@@ -6,6 +6,11 @@
 > (`gh` is not installed on the build machine). `v0.4.0` is deliberately **not
 > tagged** and `develop` has **not** been back-merged: a tag must point at a
 > commit that is on `main`, and `main` is still `7144600` (`v0.3.0`).
+>
+> **Re-verified 2026-12-03:** `git rev-parse origin/main` is still `7144600`.
+> `release/v0.4.0` is untouched at `701c187`. Nothing in this file has changed
+> because nothing has happened yet — Phase 5 (`develop` @ `3bcc8dc`) is *ahead* of
+> this tag and ships in a later release.
 >
 > When the merge is confirmed, fill the three rows marked **→ PENDING** below.
 

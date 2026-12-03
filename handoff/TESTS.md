@@ -1,23 +1,51 @@
-<!-- updated: 2026-12-01T04:48:00+02:00 -->
+<!-- updated: 2026-12-03T12:20:00+02:00 -->
 
 # TESTS — last run of every gate
 
-## Final (Phase 5 Part 1 complete)
+## Final (Phase 5 Part 2 complete)
 
 | Gate      | Command                           | Result                                                  | Timestamp              |
 | --------- | --------------------------------- | ------------------------------------------------------- | ---------------------- |
-| typecheck | `pnpm typecheck`                  | ✅ 10/10, 0 errors                                      | 2026-12-01T04:10+02:00 |
-| lint      | `pnpm lint`                       | ✅ 10/10, 0 warnings                                    | 2026-12-01T04:12+02:00 |
-| build     | `pnpm build`                      | ✅ 2/2                                                  | 2026-12-01T04:13+02:00 |
-| test:core | `pnpm test:core`                  | ✅ 150 passed                                           | 2026-12-01T04:13+02:00 |
-| test:db   | `pnpm test:db`                    | ✅ **103/103** (89 + **14** api_rls)                    | 2026-12-01T04:09+02:00 |
-| test:api  | `pnpm --filter @biggest/api test` | ✅ **313 passed, 21 files**                             | 2026-12-01T04:46+02:00 |
-| coverage  | same with `--coverage`            | ✅ **90.83% lines · 80.3% branches · 95.34% functions** | 2026-12-01T04:46+02:00 |
-| api:dev   | `wrangler dev` + `GET /health`    | ✅ boots, 200 `{status:"ok"}`                           | 2026-11-30T18:18+02:00 |
+| typecheck | `pnpm typecheck`                  | ✅ 10/10, 0 errors                                      | 2026-12-03T12:05+02:00 |
+| lint      | `pnpm lint`                       | ✅ 10/10, 0 warnings                                    | 2026-12-03T12:14+02:00 |
+| build     | `pnpm build`                      | ✅ 2/2                                                  | 2026-12-03T12:13+02:00 |
+| test:core | `pnpm test:core`                  | ✅ 150 passed                                           | 2026-12-03T12:13+02:00 |
+| test:db   | `pnpm test:db`                    | ✅ **109/109** (89 + **20** api_rls)                    | 2026-12-03T12:02+02:00 |
+| test:api  | `pnpm --filter @biggest/api test` | ✅ **361 passed, 24 files**                             | 2026-12-03T12:12+02:00 |
+| coverage  | same with `--coverage`            | ✅ **91.82% lines · 81.1% branches · 95.4% functions**  | 2026-12-03T12:12+02:00 |
+| api:dev   | `wrangler dev` + `GET /health`    | ✅ boots, 200 `{status:"ok"}`                           | 2026-12-03T11:40+02:00 |
 
 Every count above was produced by the command in the same row, in this session.
 The coverage figure is over `services/api/src` (v8 provider, thresholds
 90/90/85/80).
+
+## Phase 5 Part 2 — what the 48 new tests prove
+
+| Suite                        | Cases | Proves                                                                                                                                                                                                                                                                    |
+| ---------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cashbox-close.test.ts`      | 13    | exact close, invariant-14 signs, off-by-one refused/allowed by policy, `ALREADY_CLOSED` replay, cross-branch and cross-company `SCOPE_VIOLATION`, CASHIER refused, ACCOUNTANT refused (`cashbox.read` ≠ `write`), concurrent close serialised, negative balance rejected |
+| `attendance-correction.test.ts` | 14 | manager corrects anyone in scope, cashier only their own same-day, **original row byte-identical after correction** (hashed), exactly +1 row, reason < 10 rejected, idempotent replay, cross-company and cross-branch refused, corrector + reason recorded                    |
+| `online-orders.test.ts`      | 21    | create holds a reservation, insufficient stock refused, full lifecycle, **one delivery = one ledger row** (and a replay adds none), reservation returns to zero, illegal transitions refused, cancel from PENDING/CONFIRMED/SHIPPED, `ORDER_RETURN` on a SHIPPED cancel, storefront token required, wrong token 401, **body `company_id` cannot select a tenant**, staff routes unreachable without JWT, per-token rate limit |
+| `api_rls.sql` blocks 15–20   | 6     | cross-branch close refused, attendance original unchanged (+1 row), spoofed company `SCOPE_VIOLATION`, delivery → exactly one movement, SHIPPED cancel → `ORDER_RETURN`, 5/5 new functions definer-only with no `PUBLIC` grant |
+
+## Phase 5 Part 1 — what the 57 earlier tests prove
+
+| Suite                     | Cases | Proves                                                                                                                                                                    |
+| ------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sales.test.ts`           | 23    | totals derived by the DB, idempotent replay, two concurrent POSTs → one sale, `X-Idempotency-Key` required, oversell refused, scope, cancel + restore, `ALREADY_CANCELLED` |
+| `transfers.test.ts`       | 21    | full DRAFT→…→RECEIVED walk, every illegal transition refused, cancel from each cancellable state, partial receive sums, per-branch scope                                 |
+| `sync.test.ts` (+6)       | 6     | pushed sale/transfer APPLIED, re-push ALREADY_APPLIED, one bad entry does not fail the batch, push+direct race → one row, `/pull` sees the sale                          |
+| `login-ratelimit.test.ts` | 4     | 5 failures from one address → `429 RATE_LIMITED`, no leak to another address, valid login passes, per-phone lockout still fires                                          |
+| `api_rls.sql` blocks 9–14 | 6     | `SCOPE_VIOLATION` for a foreign branch and company, exact cancel restore, direct ledger `INSERT` → `42501`, `prosecdef` / `proacl` / `authenticated` on all six         |
+
+## SQL suites (`pnpm test:db`, 109 assertions)
+
+| Suite              | Count  | Note                                                                                                  |
+| ------------------ | ------ | ----------------------------------------------------------------------------------------------------- |
+| `invariants.sql`   | 5      | the code-template invariants                                                                          |
+| `rls.sql`          | 17     | Phase-2 policies, as an impersonated user                                                             |
+| `transactions.sql` | 67     | I1–I15 + D37, the Phase-3 ledger and transfer machines                                                |
+| `api_rls.sql`      | **20** | the Worker's exact connection mode; blocks 9–14 are Phase 5 Part 1, blocks 15–20 Phase 5 Part 2        |
 
 ## What the 57 new tests prove (Phase 5 Part 1)
 

@@ -4,6 +4,30 @@ All notable changes to this project. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-03 - Phase 7: Storefront
+
+### Added
+
+- **Public catalogue reads** (`GET /v1/storefront/categories`, `/models`,
+  `/models/:id`) - three `SECURITY DEFINER` functions (`0033`) that resolve the
+  tenant from the `app.storefront_company_id` GUC set by the storefront token,
+  exactly as `fn_create_online_order` does (D-66). A shopper with no account can
+  now browse the catalogue; the token cannot reach any staff route.
+- **Storefront application** (`apps/store`) - connected to the live API. Home,
+  category, product, cart, checkout and order-success pages, a Zustand cart
+  persisted to `localStorage`, a WhatsApp hand-off after checkout, Meta Pixel
+  events, and `next/image` throughout.
+
+### Changed
+
+- `apps/store` renders a static shell at build time and hydrates live stock and
+  prices on the client, so `output: "export"` is preserved (D-01) while shoppers
+  still see current availability.
+
+### Notes
+
+- The catalogue endpoints are read-only and tenant-scoped. No write path, no admin
+  data, and no route outside `/v1/storefront/*` accepts the storefront token.
 ## [0.6.0] — 2026-12-03 — Phase 6: Returns, Reports, Pickup
 
 ### Added

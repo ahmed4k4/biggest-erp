@@ -39,3 +39,7 @@ apps/branch-agent/release/
 # test coverage output
 coverage/
 **/coverage/
+
+# Worker dev secrets (never commit real values; use .dev.vars.example)
+.dev.vars
+.wrangler/

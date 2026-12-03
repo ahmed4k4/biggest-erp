@@ -1,3 +1,3 @@
-﻿import { reactConfig } from "@biggest/config/eslint/react";
+import { reactConfig } from "@biggest/config/eslint/react";
 
 export default reactConfig;

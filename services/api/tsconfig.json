@@ -1,8 +1,13 @@
-﻿{
+{
   "extends": "@biggest/config/tsconfig/worker.json",
   "compilerOptions": {
     "noEmit": true,
-    "types": []
+    // A Worker runs in a fetch/WebCrypto environment, and the API tests run the
+    // same code under Node 20. `DOM` supplies fetch/Request/Response/crypto/btoa;
+    // `@cloudflare/workers-types` is deliberately not pulled in so the test run
+    // and the worker build agree on one set of ambient types.
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"]
   },
   "include": ["src/**/*.ts"]
 }

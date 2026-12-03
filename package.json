@@ -1,6 +1,6 @@
 {
   "name": "biggest-erp",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "private": true,
   "description": "BIGGEST — multi-branch retail ERP for a men's fashion brand. Monorepo: admin, store, branch-agent, api worker.",
   "packageManager": "pnpm@10.20.0",
@@ -23,11 +23,16 @@
     "db:seed:tx": "pnpm -C packages/db exec tsx seed/transactions.ts",
     "test:core": "pnpm --filter @biggest/core test",
     "test:db": "node packages/db/scripts/test-db.mjs",
+    "test:api": "pnpm --filter @biggest/api test",
+    "test:api:coverage": "pnpm --filter @biggest/api test:coverage",
     "test": "pnpm run test:core && pnpm run test:db",
     "format": "prettier --write \"**/*.{ts,tsx,md,json,css,mjs}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,md,json,css,mjs}\"",
     "package:sh": "bash scripts/package.sh",
-    "package:ps1": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1"
+    "package:ps1": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1",
+    "lint:bom": "node scripts/check-bom.mjs",
+    "fix:bom": "node scripts/strip-bom.mjs",
+    "prepare": "node scripts/install-hooks.mjs"
   },
   "devDependencies": {
     "@biggest/config": "workspace:*",

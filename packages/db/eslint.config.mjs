@@ -1,4 +1,4 @@
-﻿import { baseConfig } from "@biggest/config/eslint/base";
+import { baseConfig } from "@biggest/config/eslint/base";
 
 export default [
   ...baseConfig,

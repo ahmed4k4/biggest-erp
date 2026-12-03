@@ -1,25 +1,37 @@
 {
   "name": "@biggest/api",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
-  "description": "BIGGEST API Worker (Cloudflare Workers + Hono). Placeholder — routes land in the API phase.",
+  "description": "BIGGEST API Worker (Cloudflare Workers + Hono).",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "lint": "eslint . --max-warnings=0",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@biggest/api-client": "workspace:*",
     "@biggest/core": "workspace:*",
     "@biggest/sync": "workspace:*",
-    "hono": "4.10.8"
+    "@hono/zod-validator": "0.7.2",
+    "bcryptjs": "3.0.2",
+    "hono": "4.10.8",
+    "jose": "6.1.0",
+    "postgres": "3.4.7",
+    "zod": "3.25.76"
   },
   "devDependencies": {
     "@biggest/config": "workspace:*",
+    "@types/node": "20.17.6",
+    "@types/pg": "8.15.5",
+    "@vitest/coverage-v8": "3.2.4",
     "eslint": "9.39.5",
+    "pg": "8.16.3",
     "typescript": "5.9.3",
+    "vitest": "3.2.4",
     "wrangler": "4.4.1"
   }
 }

@@ -1,41 +1,48 @@
 /**
- * BIGGEST API Worker — placeholder entry point.
+ * BIGGEST API Worker — entry point.
  *
- * PHASE NOTE: this route surface is deliberately not mounted yet. It exists so
- * that `wrangler dev` has something to compile and so the contract in
- * @biggest/api-client has a matching implementation target.
+ * The app itself lives in `app.ts` so the tests can `app.request()` it without a
+ * runtime. This file is only the Cloudflare binding: secrets arrive from the
+ * environment, and `wrangler dev` supplies them from `.dev.vars`.
  */
-import { Hono } from "hono";
+import { createApp } from "./app";
+import { parseEnv, EnvError } from "./env";
+import { logger } from "./lib/logger";
 
-type Env = {
-  ENVIRONMENT: string;
-  API_VERSION: string;
+const app = createApp();
+
+/**
+ * The slice of `ExecutionContext` we use. Declared structurally so the test run
+ * (Node) and the worker build agree without pulling in the Workers ambient types.
+ */
+interface WorkerExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
+  passThroughOnException(): void;
+}
+
+export default {
+  async fetch(request: Request, env: Record<string, unknown>, ctx: WorkerExecutionContext) {
+    // Fail fast and loudly on a bad environment rather than 500 per request.
+    try {
+      parseEnv(env);
+    } catch (error) {
+      if (error instanceof EnvError) {
+        logger.error("api.env_invalid", { detail: error.message });
+        return new Response(
+          JSON.stringify({
+            type: "https://errors.biggest.app/env-invalid",
+            title: "Service Misconfigured",
+            status: 500,
+            detail: "The API environment is invalid. See server logs.",
+          }),
+          { status: 500, headers: { "Content-Type": "application/problem+json" } },
+        );
+      }
+      throw error;
+    }
+
+    return app.fetch(request, env, ctx as never);
+  },
 };
 
-const app = new Hono<{ Bindings: Env }>();
-
-app.get("/health", (c) =>
-  c.json({
-    ok: true,
-    service: "biggest-api",
-    version: c.env.API_VERSION ?? "v1",
-    environment: c.env.ENVIRONMENT ?? "development",
-    // Honest about the phase: the API is a shell.
-    implemented: false,
-  }),
-);
-
-app.all("*", (c) =>
-  c.json(
-    {
-      ok: false,
-      error: {
-        code: "not_implemented",
-        message: "The BIGGEST API is not implemented yet. See docs/PROGRESS.md.",
-      },
-    },
-    501,
-  ),
-);
-
-export default app;
+export { app };

@@ -1,0 +1,13 @@
+# Local development secrets for `wrangler dev`. NOT committed (see .gitignore).
+#
+# Copy this file to `.dev.vars` and replace the values. `wrangler dev` reads it
+# automatically; nothing here ever reaches Cloudflare.
+#
+# DATABASE_URL must be reachable from the machine running wrangler. The project's
+# local Postgres runs in Docker on port 54329.
+DATABASE_URL="postgres://postgres:postgres@localhost:54329/biggest"
+JWT_SECRET="dev-only-secret-change-me-0123456789abcdef"
+ENVIRONMENT="development"
+ALLOWED_ORIGINS="http://localhost:3000,http://localhost:3001"
+JWT_ISSUER="biggest-erp"
+JWT_AUDIENCE="biggest-api"

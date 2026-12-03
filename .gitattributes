@@ -1,0 +1,44 @@
+# Normalise line endings in the repository (D-46).
+#
+# Why: this project is developed on Windows, and every `git add` without this
+# file printed "LF will be replaced by CRLF the next time Git touches it" —
+# noise that hides real diffs and made a whole-file rewrite look like a 700-line
+# change. Setting `eol=lf` for text makes the *index* canonical and the working
+# tree stable.
+#
+# Binary assets must never be normalised.
+* text=auto eol=lf
+
+# ── source ────────────────────────────────────────────────────────────────
+*.ts       text eol=lf
+*.tsx      text eol=lf
+*.js       text eol=lf
+*.mjs      text eol=lf
+*.cjs      text eol=lf
+*.jsx      text eol=lf
+*.json     text eol=lf
+*.md       text eol=lf
+*.css      text eol=lf
+*.sql      text eol=lf
+*.yml      text eol=lf
+*.yaml     text eol=lf
+*.toml     text eol=lf
+*.sh       text eol=lf
+*.ps1      text eol=crlf
+
+# ── binaries ──────────────────────────────────────────────────────────────
+*.png      binary
+*.jpg      binary
+*.jpeg     binary
+*.webp     binary
+*.gif      binary
+*.ico      binary
+*.woff     binary
+*.woff2    binary
+*.ttf      binary
+*.zip      binary
+*.sql.gz   binary
+
+# ── generated / vendor ────────────────────────────────────────────────────
+pnpm-lock.yaml   -diff linguist-generated=true
+packages/db/drizzle/meta/**  -diff

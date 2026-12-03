@@ -47,6 +47,10 @@ try {
   $excludedDirs = @('node_modules', '.next', 'out', 'dist', '.turbo', '.git', 'release', 'coverage')
 
   # File patterns that are excluded anywhere in the tree.
+  #
+  # `.dev.vars` is wrangler's `.env.local`: it carries the real JWT_SECRET and must
+  # never enter a distributable archive. The committed `.dev.vars.example`
+  # template is intentionally included.
   $excludedFiles = @(
     '*.tsbuildinfo',
     '.lighthouse-*.json',
@@ -55,7 +59,8 @@ try {
     'Thumbs.db',
     '.env',
     '.env.local',
-    '.env.*.local'
+    '.env.*.local',
+    '.dev.vars'
   )
 
   Write-Host "-> packaging $name" -ForegroundColor Cyan

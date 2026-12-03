@@ -1,11 +1,15 @@
 ## RESUME_POINT
-- last_updated: 2026-11-28T06:40:00+02:00
-- phase: 3
-- last_completed_item: "F. DATA-MODEL + DECISIONS D-36..D-42 + 0010 FK index sweep"
-- next_item: "I/J. final gates, phase3-done tag, zip"
+- last_updated: 2026-11-30T18:40:00+02:00
+- phase: 4 (complete — awaiting release)
+- branch: `develop` (integration) · `main` = `v0.3.0` (Phase 3 release)
+- last_completed_item: "P. packaging — docs/API.md + PROGRESS refreshed"
+- next_item: "Prompt #5 — Phase 5: sales POST, transfers, cashbox close, attendance corrections, online orders"
 - blocked_by: none
-- verified_commands: typecheck 10/10, lint 10/10, build 2/2, test:core 150 PASS (97.36% branch, domain 100%), test:db 89/89, db:seed:tx deterministic
-- safe_to_resume_at: docs/PROGRESS.md (reporting only)
+- verified_commands: typecheck 10/10 · lint 10/10 · build 2/2 · test:core 150 · test:db 97/97 (incl. 8 api_rls) · test:api 256 passed, coverage 91.64% lines / 80.29% branches · wrangler dev boots, GET /health 200
+- safe_to_resume_at: services/api/src (Phase 5 adds write routes; migrations continue at 0015)
+
+> The previous RESUME_POINT named `0012_*.sql` as the Phase-4 starting migration.
+> **That file never existed** — the first Phase-4 migration is `0013`. See D-44.
 
 # PROGRESS.md
 
@@ -358,3 +362,55 @@ new tables existed, fixed in `0011_transaction_rls.sql` (D-43).
 ## Next
 
 Prompt #4 — API worker: auth, RBAC, grants, sync endpoints.
+
+---
+
+# Phase 4 — API worker
+
+**Status: complete.** Tagged `phase4-done`. Not yet released to `main` (that is a
+release-PR step, per ADR-001).
+
+## What exists
+
+A Cloudflare Worker (Hono) that serves the whole read side of the ERP plus auth,
+grants, devices and offline sync, against the Phase-2/3 Postgres schema, with RLS
+enforced through the API rather than bypassed by it.
+
+| Area | Delivered |
+|---|---|
+| Bootstrap | `wrangler.toml`, `src/index.ts`, `src/app.ts`, `src/env.ts` (zod, fails at boot) |
+| DB access | `withRole` (SET LOCAL ROLE + claims) for everything post-login; `withSystem` only at 3 pre-tenant sites |
+| Auth | login (PBKDF2-100k + bcrypt fallback + rehash), refresh rotation, logout, `/me`, 2FA stub, 5-per-15-min lockout |
+| RBAC | one matrix, 7 roles × 30 permissions; middleware intersects token roles with `user_roles` on every request |
+| Grants | request/list/approve/reject/use, full state machine, `FOR UPDATE` consumption |
+| Devices | register (token returned once, hashed at rest), list, disable, rotate |
+| Sync | push (2 entities, idempotent by `(device, client_id)`), pull (≤500, cursor advanced in-transaction), cursor, heartbeat |
+| Read | catalogue, branches, customers |
+| Settings | read filtered by role, version history, grant-checked publish |
+| Middleware | RFC 7807 errors, request-id, JSON logging, rate limit, idempotency, CORS whitelist |
+| Migration | `0013` (refresh_tokens + change_log triggers) and `0014` (device-role RLS for sync tables) |
+
+## Quality gates
+
+| Gate | Result |
+|---|---|
+| `pnpm typecheck` | 10/10, 0 errors |
+| `pnpm lint` | 10/10, 0 warnings |
+| `pnpm build` | 2/2 |
+| `pnpm test:core` | 150 passed |
+| `pnpm test:db` | 97/97 (89 + 8 `api_rls`) |
+| `pnpm test:api` | 256 passed, 91.64 % lines / 80.29 % branches |
+| `pnpm api:dev` | boots, `GET /health` → 200 |
+
+## Notes for Phase 5
+
+- The write endpoints for `inventory_movements`, `sales`, `sale_lines`, `transfers`,
+  `transfer_lines`, `cash_movements`, `expenses`, `online_orders`,
+  `attendance_events` are **not** implemented here. Sync answers
+  `NOT_YET_APPLICABLE` for those entities.
+- `0014` added device-role RLS for `sync_outbox`, `device_cursors`,
+  `attendance_events` and a self-update policy on `devices`. Phase 5's write routes
+  will need the equivalent for their tables — and the same test pattern.
+- `fn_attendance_no_double_in` makes a sync push fail **atomically** if any entry in
+  the batch is invalid. That is deliberate, and Phase 5's sale batches should behave
+  the same way.

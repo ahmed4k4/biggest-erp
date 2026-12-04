@@ -7,7 +7,8 @@ session). `develop` = `bb8a792` (**57** commits). `release/v0.8.0` points at the
 same commit as `develop`.
 
 ```text
-6c0a3f8 phase8(docs): handoff refresh for the Branch Agent
+b218431 phase8(docs): handoff, and the recorded hash
+b881bce phase8(docs): handoff refresh for the Branch Agent (STATE, TESTS, DECISIONS D-78..D-81)
 bb8a792 phase8(branch-agent): offline Electron till with a local SQLite and a sync engine
 167cfc5 chore(release): sync develop with v0.7.0
 10d8980 phase7(docs): GIT-LOG and reviewer handoff for the Phase-7 release

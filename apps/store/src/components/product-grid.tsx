@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ProductCard } from "@/components/product-card";
 import { getCategories, getModels, type Category, type ProductSummary } from "@/lib/api";
 import { toDisplayProduct } from "@/lib/adapt";
-import type { MockProduct } from "@/data/mock-products";
+import type { DisplayProduct } from "@/lib/display";
 
 /**
  * A product grid that survives a static export and still shows live stock.
@@ -76,7 +76,7 @@ export function ProductGrid({
     };
   }, [categoryId, search, limit]);
 
-  const display = useMemo<MockProduct[]>(() => {
+  const display = useMemo<DisplayProduct[]>(() => {
     return models
       .map((m) =>
         toDisplayProduct(

@@ -150,12 +150,18 @@ export function listStorefrontModels(
           ${query.limit}, ${query.offset},
           ${query.categoryId}::uuid, ${query.search})
     `;
+    // `numeric` comes back from postgres.js as a STRING (it cannot map to a JS
+    // number without losing precision), so it is converted here. Every price in
+    // this system is whole piastres, well inside Number.MAX_SAFE_INTEGER, so the
+    // conversion is exact — and the storefront needs a number to format.
+    const models = rows.map(({ total_count: _ignored, ...m }) => ({
+      ...m,
+      sale_price: Number(m.sale_price),
+    }));
+
     // `total_count` is a window over the whole filtered set; every row carries it.
     const total = rows.length > 0 ? Number(rows[0]!.total_count) : 0;
-    return {
-      models: rows.map(({ total_count: _ignored, ...m }) => m),
-      total,
-    };
+    return { models, total };
   });
 }
 

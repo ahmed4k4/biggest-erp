@@ -2,7 +2,7 @@
  * Adapter: API model -> the storefront's display product.
  *
  * The Phase-1 components (`ProductCard`, `ProductRail`, the design page) are built
- * against `MockProduct`. Those components are the design system and are not being
+ * against `DisplayProduct`. Those components are the design system and are not being
  * rewritten, so real data is mapped *into* their shape here. One adapter, one place
  * where an API field becomes a card field.
  *
@@ -17,13 +17,13 @@
  *   formats `price` as pounds.
  */
 import type { Category, Size } from "@biggest/core";
-import type { MockColorway, MockProduct } from "@/data/mock-products";
+import type { DisplayColorway, DisplayProduct } from "@/lib/display";
 import type { Category as ApiCategory, ProductDetail, ProductSummary } from "@/lib/api";
 
-const TONES: MockProduct["tone"][] = ["ink", "sand", "paper", "line"];
+const TONES: DisplayProduct["tone"][] = ["ink", "sand", "paper", "line"];
 
 /** A stable tone per product: the same model is the same colour on every render. */
-function toneFor(id: string): MockProduct["tone"] {
+function toneFor(id: string): DisplayProduct["tone"] {
   let hash = 0;
   for (let i = 0; i < id.length; i += 1) hash = (hash * 31 + id.charCodeAt(i)) % 997;
   return TONES[hash % TONES.length]!;
@@ -52,9 +52,9 @@ function toSizes(detail: ProductDetail | undefined): Size[] {
   return sizes.length > 0 ? sizes : ["M"];
 }
 
-function toColorways(detail: ProductDetail | undefined): MockColorway[] {
+function toColorways(detail: ProductDetail | undefined): DisplayColorway[] {
   if (!detail) return [];
-  const seen = new Map<string, MockColorway>();
+  const seen = new Map<string, DisplayColorway>();
   for (const v of detail.variants) {
     if (seen.has(v.color_id)) continue;
     seen.set(v.color_id, {
@@ -72,7 +72,7 @@ export function toDisplayProduct(
   model: ProductSummary,
   category: ApiCategory | undefined,
   detail?: ProductDetail,
-): MockProduct {
+): DisplayProduct {
   const slug = category?.slug ?? "collection";
   return {
     id: model.id,
@@ -99,7 +99,7 @@ export function toDisplayProduct(
 export function toDisplayProductFromDetail(
   detail: ProductDetail,
   categories: ApiCategory[],
-): MockProduct {
+): DisplayProduct {
   const category = categories.find((c) => c.id === detail.category_id);
   return toDisplayProduct(
     {

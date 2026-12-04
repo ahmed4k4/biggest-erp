@@ -147,6 +147,16 @@ export interface ModelPage {
   total: number;
 }
 
+/** A branch the shopper can attach the order to. */
+export interface Branch {
+  id: string;
+  code: string;
+  name_ar: string;
+  name_en: string;
+  city_ar: string | null;
+  city_en: string | null;
+}
+
 export interface OrderLine {
   variant_id: string;
   qty: number;
@@ -188,6 +198,16 @@ export function getModels(
 
 export function getProduct(id: string): Promise<ProductDetail> {
   return request<{ model: ProductDetail }>(`/v1/storefront/models/${id}`).then((r) => r.model);
+}
+
+/**
+ * The tenant's branches.
+ *
+ * Checkout must send a `branch_id`, and a browser cannot know a UUID. This list is
+ * the tenant's shop windows — public by nature — and the API scopes it to the token.
+ */
+export function getBranches(): Promise<Branch[]> {
+  return request<{ branches: Branch[] }>("/v1/storefront/branches").then((r) => r.branches);
 }
 
 /**

@@ -17,14 +17,23 @@ import {
 } from "@biggest/ui";
 import { useT, useLocale, type Locale } from "@biggest/i18n";
 import { useShell } from "@/components/shell-provider";
+import { getCategories, type Category } from "@/lib/api";
+import { useCart } from "@/store/cart";
 
-const NAV = [
-  { key: "tailoring", href: "#tailoring" },
-  { key: "shirts", href: "#shirts" },
-  { key: "outerwear", href: "#outerwear" },
-  { key: "trousers", href: "#trousers" },
-  { key: "accessories", href: "#accessories" },
-] as const;
+/**
+ * Navigation is the tenant's real catalogue, not a hard-coded list.
+ *
+ * It starts from a small static fallback so the header renders in the first paint of
+ * a static build, then adopts whatever the API returns — which is what keeps the
+ * menu honest when a department is added.
+ */
+const FALLBACK_NAV: { slug: string; label: string }[] = [
+  { slug: "tailoring", label: "Tailoring" },
+  { slug: "shirts", label: "Shirts" },
+  { slug: "outerwear", label: "Outerwear" },
+  { slug: "trousers", label: "Trousers" },
+  { slug: "accessories", label: "Accessories" },
+];
 
 /**
  * Store header.
@@ -44,7 +53,26 @@ export function StoreHeader() {
   const { toast } = useToast();
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [bagCount] = useState(0);
+  const [nav, setNav] = useState<{ slug: string; label: string; labelAr?: string }[]>(FALLBACK_NAV);
+  // Hydration-safe: the persisted store is read after mount, so the badge does not
+  // change between the server HTML and the first client render.
+  const cartTotal = useCart((s) => s.lines.reduce((n, l) => n + l.qty, 0));
+  const [cartReady, setCartReady] = useState(false);
+  const cartCount = cartReady ? cartTotal : 0;
+
+  useEffect(() => setCartReady(true), []);
+
+  useEffect(() => {
+    void getCategories()
+      .then((cats: Category[]) => {
+        if (cats.length > 0) {
+          setNav(cats.map((c) => ({ slug: c.slug, label: c.name_en, labelAr: c.name_ar })));
+        }
+      })
+      .catch(() => {
+        /* keep the fallback nav: a header with no menu is worse than a stale one */
+      });
+  }, []);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -72,14 +100,8 @@ export function StoreHeader() {
   }
 
   function onBag() {
-    toast({
-      title: locale === "ar" ? "الحقيبة فارغة" : "Your bag is empty",
-      description:
-        locale === "ar"
-          ? "الشراء يصل مع مرحلة المتجر الكاملة."
-          : "Checkout arrives with the full store phase.",
-      tone: "info",
-    });
+    // The cart is real now, so the control navigates instead of apologising.
+    window.location.href = "/cart";
   }
 
   return (
@@ -156,13 +178,13 @@ export function StoreHeader() {
           {/* Desktop nav */}
           <nav aria-label={t.nav.shop} className="hidden lg:block">
             <ul className="flex items-center gap-7">
-              {NAV.map((item) => (
-                <li key={item.key}>
+              {nav.map((item) => (
+                <li key={item.slug}>
                   <Link
-                    href={item.href}
+                    href={`/category/${item.slug}`}
                     className="relative py-2 text-small font-medium text-fg transition-colors duration-1 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
                   >
-                    {t.nav[item.key]}
+                    {locale === "ar" && item.labelAr ? item.labelAr : item.label}
                   </Link>
                 </li>
               ))}
@@ -214,9 +236,12 @@ export function StoreHeader() {
             <IconButton label={t.nav.bag} variant="ghost" onClick={onBag}>
               <span className="relative">
                 <Bag className="size-5" />
-                {bagCount > 0 ? (
-                  <span className="tnum absolute -end-1.5 -top-1.5 grid size-4 place-items-center rounded-full bg-accent text-[10px] font-bold text-ink-950">
-                    {bagCount}
+                {cartCount > 0 ? (
+                  <span
+                    data-testid="header-cart-count"
+                    className="tnum absolute -end-1.5 -top-1.5 grid size-4 place-items-center rounded-full bg-accent text-[10px] font-bold text-ink-950"
+                  >
+                    {cartCount}
                   </span>
                 ) : null}
               </span>
@@ -228,14 +253,14 @@ export function StoreHeader() {
         <div id="mobile-nav" hidden={!menuOpen} className="border-t border-border bg-bg lg:hidden">
           <nav aria-label={t.nav.shop} className="container-page py-3">
             <ul className="flex flex-col">
-              {NAV.map((item) => (
-                <li key={item.key}>
+              {nav.map((item) => (
+                <li key={item.slug}>
                   <Link
-                    href={item.href}
+                    href={`/category/${item.slug}`}
                     onClick={() => setMenuOpen(false)}
                     className="flex min-h-11 items-center border-b border-border py-3 text-body font-medium text-fg"
                   >
-                    {t.nav[item.key]}
+                    {locale === "ar" && item.labelAr ? item.labelAr : item.label}
                   </Link>
                 </li>
               ))}

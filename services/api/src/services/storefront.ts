@@ -86,6 +86,15 @@ export interface StorefrontModelDetail {
   variants: StorefrontVariant[];
 }
 
+export interface StorefrontBranch {
+  id: string;
+  code: string;
+  name_ar: string;
+  name_en: string;
+  city_ar: string | null;
+  city_en: string | null;
+}
+
 /**
  * Resolve the token and run `fn` inside the same transaction.
  *
@@ -150,19 +159,30 @@ export function listStorefrontModels(
   });
 }
 
+export function listStorefrontBranches(
+  env: Pick<Bindings, "DATABASE_URL">,
+  token: string,
+): Promise<StorefrontBranch[]> {
+  return withStorefront(env, token, async (sql) => {
+    return sql<StorefrontBranch[]>`
+      SELECT id, code, name_ar, name_en, city_ar, city_en FROM fn_storefront_catalog_branches()
+    `;
+  });
+}
+
 export function getStorefrontModel(
   env: Pick<Bindings, "DATABASE_URL">,
   token: string,
   modelId: string,
-): Promise<StorefrontModelDetail> {
+): Promise<StorefrontModelDetail | null> {
   return withStorefront(env, token, async (sql) => {
+    // The SQL function returns ONE jsonb document, so the row column is `jsonb` —
+    // not `model`/`images`/`variants`, which was an earlier, wrong guess at its
+    // shape. It returns NULL for a model in another tenant, which the route turns
+    // into 404.
     const rows = await sql<{ details: StorefrontModelDetail | null }[]>`
       SELECT fn_storefront_catalog_model_details(${modelId}::uuid) AS details
     `;
-    const detail = rows[0]?.details;
-    // Not found, or another tenant's model: the storefront has no caller who could
-    // be allowed in, so both are simply 404.
-    if (!detail) throw Errors.notFound("Product");
-    return detail;
+    return rows[0]?.details ?? null;
   });
 }

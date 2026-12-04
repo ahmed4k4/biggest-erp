@@ -5,6 +5,7 @@ import { validationHook } from "../middleware/validation";
 import type { AppEnv } from "../types";
 import {
   getStorefrontModel,
+  listStorefrontBranches,
   listStorefrontCategories,
   listStorefrontModels,
 } from "../services/storefront";
@@ -41,6 +42,18 @@ storefrontRoutes.get("/categories", async (c) => {
   return c.json({ categories }, 200);
 });
 
+/**
+ * The tenant's branches.
+ *
+ * Checkout needs a `branch_id` to attach the order to, and a browser has no way to
+ * know a UUID. These are public places (they are on the shop window), and the
+ * function is scoped by the token's tenant like every other read here.
+ */
+storefrontRoutes.get("/branches", async (c) => {
+  const branches = await listStorefrontBranches(c.env, token(c));
+  return c.json({ branches }, 200);
+});
+
 storefrontRoutes.get("/models", zValidator("query", ModelQuery, validationHook), async (c) => {
   const q = c.req.valid("query");
   const page = await listStorefrontModels(c.env, token(c), {
@@ -58,6 +71,9 @@ storefrontRoutes.get(
   async (c) => {
     const { id } = c.req.valid("param");
     const model = await getStorefrontModel(c.env, token(c), id);
+    // NULL is "no such model in this tenant" — never a scope error, because the
+    // storefront has no caller who could have been allowed in.
+    if (!model) return c.json({ code: "NOT_FOUND", title: "Product not found." }, 404);
     return c.json({ model }, 200);
   },
 );

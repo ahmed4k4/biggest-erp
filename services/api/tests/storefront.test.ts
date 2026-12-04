@@ -47,6 +47,22 @@ beforeEach(() => {
 });
 
 describe("GET /v1/storefront/categories", () => {
+  it("lets an anonymous caller read the branches with a valid token", async () => {
+    // Checkout needs a branch id and the browser cannot know a UUID, so this is a
+    // public read of public information, scoped to the token's tenant.
+    const res = await get("/v1/storefront/branches");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { branches: { id: string; code: string; name_en: string }[] };
+    expect(Array.isArray(body.branches)).toBe(true);
+    expect(body.branches.length).toBeGreaterThan(0);
+    expect(body.branches[0]!.code).toBeTruthy();
+  });
+
+  it("refuses the branch list without a token", async () => {
+    const res = await get("/v1/storefront/branches", null);
+    expect(res.status).toBe(401);
+  });
+
   it("lets an anonymous caller read the categories with a valid token", async () => {
     const res = await get("/v1/storefront/categories");
     expect(res.status).toBe(200);

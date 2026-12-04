@@ -19,7 +19,9 @@
     "@biggest/ui": "workspace:*",
     "next": "15.5.29",
     "react": "19.2.9",
-    "react-dom": "19.2.9"
+    "react-dom": "19.2.9",
+    "zod": "3.24.1",
+    "zustand": "5.0.2"
   },
   "devDependencies": {
     "@biggest/config": "workspace:*",

@@ -91,7 +91,31 @@ REVOKE ALL ON FUNCTION public.fn_storefront_catalog_categories() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.fn_storefront_catalog_categories() TO anon, authenticated;
 
 -- ---------------------------------------------------------------------
--- 2. Models, paged / filtered / searched
+-- 2. Branches
+-- ---------------------------------------------------------------------
+-- Checkout needs a branch to attach the order to, and a shopper cannot know a
+-- UUID. Returning the tenant's branches is not sensitive (they are on the shop
+-- window) and is scoped by the GUC like everything else here.
+CREATE OR REPLACE FUNCTION public.fn_storefront_catalog_branches()
+RETURNS TABLE (id uuid, code text, name_ar text, name_en text, city_ar text, city_en text)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+  SELECT b.id, btrim(b.code), b.name_ar, b.name_en, b.city_ar, b.city_en
+    FROM branches b
+   WHERE b.company_id = public.fn_storefront_tenant()
+     AND b.deleted_at IS NULL
+     AND b.is_active
+   ORDER BY b.sort_order, b.code
+$function$;
+
+REVOKE ALL ON FUNCTION public.fn_storefront_catalog_branches() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn_storefront_catalog_branches() TO anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 3. Models, paged / filtered / searched
 -- ---------------------------------------------------------------------
 -- Sorting is fixed to `created_at DESC` so "new arrivals" and the category grid
 -- share one ordering and pagination is stable. `p_limit` is clamped rather than
@@ -158,7 +182,7 @@ REVOKE ALL ON FUNCTION public.fn_storefront_catalog_models(integer, integer, uui
 GRANT EXECUTE ON FUNCTION public.fn_storefront_catalog_models(integer, integer, uuid, text) TO anon, authenticated;
 
 -- ---------------------------------------------------------------------
--- 3. One model, with its variants and images
+-- 4. One model, with its variants and images
 -- ---------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.fn_storefront_catalog_model_details(p_model_id uuid)
 RETURNS jsonb

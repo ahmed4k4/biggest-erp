@@ -19,7 +19,7 @@
 \pset pager off
 \set QUIET on
 
-\echo 'api_rls: 28 assertions'
+\echo 'api_rls: 29 assertions'
 
 -- ── Fixtures ───────────────────────────────────────────────────────────────
 -- Captured as the owner, before any role switch, because a downgraded session
@@ -989,7 +989,32 @@ BEGIN
   IF leaked IS NOT NULL THEN
     RAISE EXCEPTION 'ASSERT 28 FAILED: PUBLIC can execute %', leaked;
   END IF;
-  RAISE NOTICE 'ASSERT 28 PASS: 4/4 definer-only, no PUBLIC grant';
+  RAISE NOTICE 'ASSERT 28 PASS: 5/5 definer-only, no PUBLIC grant';
 END $$;
 
-\echo 'api_rls: 28/28 PASS'
+\echo '--- 29. storefront branch list is tenant-scoped ---'
+-- Checkout attaches an order to a branch id the browser supplies, so the branch list
+-- must never cross tenants. Same rule as the catalogue: GUC in, GUC-filtered rows out.
+DO $$
+DECLARE
+  v_biggest uuid := (SELECT id FROM companies WHERE slug = 'biggest');
+  v_leak     bigint;
+  v_total    bigint;
+BEGIN
+  PERFORM set_config('app.storefront_company_id', v_biggest::text, true);
+
+  SELECT count(*) INTO v_total FROM public.fn_storefront_catalog_branches();
+
+  SELECT count(*) INTO v_leak
+    FROM public.fn_storefront_catalog_branches() s
+    JOIN branches b ON b.id = s.id
+   WHERE b.company_id <> v_biggest;
+  IF v_leak <> 0 THEN
+    RAISE EXCEPTION 'ASSERT 29 FAILED: % branches from another tenant', v_leak;
+  END IF;
+
+  PERFORM set_config('app.storefront_company_id', '', true);
+  RAISE NOTICE 'ASSERT 29 PASS: % branches, all in-tenant', v_total;
+END $$;
+
+\echo 'api_rls: 29/29 PASS'

@@ -54,7 +54,13 @@ export function createApp() {
     const middleware = cors({
       origin: (origin) => (origins.includes(origin) || origins.includes("*") ? origin : null),
       allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-      allowHeaders: ["Authorization", "Content-Type", "X-Idempotency-Key", "X-Request-Id"],
+      allowHeaders: [
+        "Authorization",
+        "Content-Type",
+        "X-Idempotency-Key",
+        "X-Request-Id",
+        "X-Storefront-Token",
+      ],
       exposeHeaders: ["X-Request-Id", "Idempotent-Replayed", "Retry-After"],
       credentials: true,
       maxAge: 600,

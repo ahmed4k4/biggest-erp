@@ -1,10 +1,88 @@
-<!-- updated: 2026-12-04T10:45:00+02:00 -->
+<!-- updated: 2026-12-04T18:30:00+02:00 -->
 
-# HANDOFF TO REVIEWER — Phase 7
+# HANDOFF TO REVIEWER — Phase 8
 
-**Status: Phase 7 (The Storefront) is complete on `develop` and `release/v0.7.0`.
-`v0.6.0` was released earlier (`main` = `0f52a5c`). The Phase-7 release PR awaits a
-human squash-merge — QUESTIONS Q9.**
+**Status: Phase 8 (The Branch Agent) is complete on `develop` and `release/v0.8.0`.
+`v0.7.0` was released (`main` = `3cfe597`). The Phase-8 release PR awaits a human
+squash-merge — QUESTIONS Q10.**
+
+---
+
+## PHASE 8 — the till
+
+### 1. State
+
+| Field             | Value                                                                  |
+| ----------------- | ---------------------------------------------------------------------- |
+| phase             | 8 — branch agent: **COMPLETE**                                         |
+| branch            | `develop` `bb8a792` · `main` = `3cfe597` = tag **`v0.7.0`**            |
+| release branch    | `release/v0.8.0` = `bb8a792`, pushed; versions at `0.8.0`              |
+| last completed    | E — handoff refresh + zips                                             |
+| next item         | Prompt #12 — Phase 9 (Admin Dashboard)                                 |
+| blocked_by        | nothing on the code path; the `v0.8.0` merge awaits a human            |
+| safe_to_resume_at | `apps/admin/`; no migration needed (this phase is client-side only)    |
+
+**Verified:** typecheck 11/11 · lint 11/11 · build **3/3** · test:core 150 ·
+test:db 118 · test:api 420 · **branch-agent 40 (6 files)** · store E2E 6+1 skip.
+
+### 2. What it is
+
+An Electron app on the cashier's PC. It holds the branch's catalogue, stock,
+customers and sales in SQLite, sells with no network, prints an ESC/POS receipt, and
+runs a 30-second push/pull loop against `/v1/sync/*`.
+
+| Piece          | Where                             | Contract it keeps                                              |
+| -------------- | --------------------------------- | -------------------------------------------------------------- |
+| A sale         | `src/main/sales.ts`               | four writes, **one transaction**; invoice `<branch>-<label>-<seq>` |
+| Sync push      | `src/sync/engine.ts`              | the server's **per-entry** verdict decides APPLIED/FAILED      |
+| Sync pull      | `src/sync/engine.ts`              | page applied, then the cursor — a crash re-delivers, never skips |
+| Offline login  | `src/main/pin.ts`                 | the API's PBKDF2 format, 100 000 iterations, verified locally  |
+| Printing       | `src/main/printer.ts`             | ESC/POS byte buffer + invoice QR, testable without hardware    |
+| Local API      | `src/main/server.ts`              | Hono on **127.0.0.1 only**; serves the UI and `/api/*`          |
+
+### 3. Fixed while building it
+
+| Symptom                                         | Cause                                              | Now                                    |
+| ----------------------------------------------- | -------------------------------------------------- | -------------------------------------- |
+| a scanned code added nothing to the cart         | the scanner hook kept a second copy of the input   | the code is read from the event itself |
+| the production window would open a blank page    | the local server never served the built renderer   | static serving added                   |
+
+### 4. Security review (Phase 8)
+
+| Check                                                     | Result                                                                                       |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| **A. No raw SQL injection in local queries**               | **Clean.** Every POS read is a Drizzle builder or a prepared statement with bound parameters. The only `exec` is the schema DDL in `migrate.ts`, whose SQL is a constant. A test proves a `%` in the search box is matched literally, not as a wildcard. |
+| **B. Device token stored safely**                          | The token lives in the SQLite `device_state` row, read by the main process at startup and handed only to the HTTP client. It is never sent to the renderer and never logged. |
+| **C. No hardcoded secrets in the Electron bundle**         | **Clean.** The renderer bundle and the main bundle contain no token, key or database URL; the token is data in the local file, not a literal in code. The renderer runs `sandbox: true` with `contextIsolation`. |
+| D. Server reachable from the shop network?                  | **No.** The local server binds `127.0.0.1`; the sale endpoint has no remote auth because no remote caller can reach it. |
+| E. Can a sale exist only locally?                            | No — the outbox row is written in the same transaction, so a committed sale is always queued. |
+
+### 5. Three-critic results (Phase 8)
+
+**A — Security.** The token never reaches the renderer; the local server is loopback
+only; every query is parameterised; the renderer is sandboxed with a CSP that allows
+no inline script and no remote code.
+
+**B — Correctness.** A sale is one transaction (a test asserts that an over-stock
+rejection leaves stock, sales and the outbox untouched, and that the invoice
+sequence rolls back). A `REJECTED` sync entry is `FAILED`, never retried forever. A
+re-delivered change-log page does not double-apply. A failed pull leaves the cursor
+where it was.
+
+**C — Architecture.** One implementation per concern; the cloud API is unchanged and
+the till speaks the endpoints devices already used. The local schema is a documented
+mirror with a drift test, so it cannot silently diverge from `schema.ts`.
+
+### 6. Open question
+
+**Q10** — merge `release/v0.8.0`. Not code; `gh` is not installed here.
+
+---
+
+## PHASE 7 (for the record) — the storefront
+
+**Status: Phase 7 is complete on `develop`; `v0.7.0` was tagged on `main` after the
+Q9 squash-merge.**
 
 ---
 

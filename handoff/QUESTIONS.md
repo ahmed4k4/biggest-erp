@@ -1,23 +1,41 @@
-<!-- updated: 2026-12-04T10:45:00+02:00 -->
+<!-- updated: 2026-12-04T18:30:00+02:00 -->
 
 # QUESTIONS — open questions for the reviewer
 
-> **Status after prompt #10 (Phase 7).** Q8 is **RESOLVED** (the `v0.6.0` PR was
-> squash-merged and tagged). **Q9 is the only item that needs you**: the Phase-7
+> **Status after prompt #11 (Phase 8).** Q9 is **RESOLVED** (the `v0.7.0` PR was
+> squash-merged and tagged). **Q10 is the only item that needs you**: the Phase-8
 > release PR is open and `gh` is not installed here, so the merge cannot be
 > performed from this machine.
 
 ---
 
-## Q9 (BLOCKING — human action) — merge the `v0.7.0` release PR
+## Q10 (BLOCKING — human action) — merge the `v0.8.0` release PR
 
 **URL:**
 
 ```
-https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.7.0
+https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.8.0
 ```
 
 **Exact steps:**
+
+1. Open the URL and create the PR. Title:
+   `release: v0.8.0 — Phase 8 (Branch Agent)`. Body: `handoff/PR-v0.8.0.md`.
+2. Wait for CI green — `gates`, `smoke`, `security`.
+3. **Squash and merge** (ADR-002).
+4. Reply **"PR merged"**.
+
+**What happens next.** The next session tags `v0.8.0` on `main`, back-merges, and
+cuts `release/v0.9.0`. `v0.8.0` is **not** tagged now — a tag must point at a
+commit that exists on `main`.
+
+## Q9 (RESOLVED 2026-12-04) — merge the `v0.7.0` release PR
+
+> **RESOLVED.** `origin/main` moved to `3cfe597` (squash commit, single parent
+> `0f52a5c`). `v0.7.0` was tagged on `main`, `develop` was back-merged, and
+> `release/v0.7.0` was deleted locally and on the remote. Kept below for the record.
+
+**Exact steps (as issued):**
 
 1. Open the URL and create the PR. Title:
    `release: v0.7.0 — Phase 7 (Storefront)`. Body: `handoff/PR-v0.7.0.md`.

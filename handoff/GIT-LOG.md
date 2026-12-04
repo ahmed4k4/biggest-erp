@@ -1,12 +1,15 @@
-<!-- updated: 2026-12-04T10:45:00+02:00 -->
+<!-- updated: 2026-12-04T18:30:00+02:00 -->
 
 # GIT-LOG — `origin/main..develop` (newest first)
 
-`main` = `0f52a5c` (= tag **`v0.6.0`**, the Phase-6 release — merged before this
-session). `develop` = `7ba3de0` (**53** commits). `release/v0.7.0` points at the
+`main` = `3cfe597` (= tag **`v0.7.0`**, the Phase-7 release — merged before this
+session). `develop` = `bb8a792` (**56** commits). `release/v0.8.0` points at the
 same commit as `develop`.
 
 ```text
+bb8a792 phase8(branch-agent): offline Electron till with a local SQLite and a sync engine
+167cfc5 chore(release): sync develop with v0.7.0
+10d8980 phase7(docs): GIT-LOG and reviewer handoff for the Phase-7 release
 7ba3de0 phase7(store): E2E suite, branch-aware checkout, handoff refresh
 4211efe phase7(api): per-transaction connections, storefront CORS, online-order numbering (0035)
 c55099a phase7(store): connect the storefront to the API (B2-B5)
@@ -21,17 +24,15 @@ c86f6a8 phase6(docs): handoff refresh and Phase-7 resume point
 
 ## Notes
 
-- **The five Phase-7 commits above the release commit are the storefront.** They were
-  developed on `develop` while `release/v0.7.0` sat at `c0e9110`, so the release
-  branch was fast-forwarded to `develop` (`7ba3de0`) before the PR was refreshed —
-  otherwise the PR would have shipped a half-built Phase 7.
-- `7ba3de0` and `4211efe` are this session's work: the E2E suite, the checkout fixes,
-  the handoff refresh (STATE, TESTS, DECISIONS D-74…D-77, QUESTIONS Q9, PR-v0.7.0),
-  and the three defects the storefront exposed (D-75 per-transaction connections,
-  the CORS allow-list, D-77 online-order numbering).
+- **`bb8a792` is Phase 8.** `apps/branch-agent` (Electron + SQLite), the sync engine,
+  the local API and the POS, plus the three fixes found while building them. It is
+  **client-side only**: no server migration, route or service changed.
+- The Phase-7 commits above `c0e9110` were squashed onto `main` as `3cfe597` and the
+  tag `v0.7.0` points there; `develop` was back-merged as `167cfc5`.
+- `v0.8.0` is **not** tagged: a tag must point at a commit on `main`, and the PR is
+  awaiting a human squash-merge (QUESTIONS Q10).
 - The two commits of the dead Phase-4 session (`7ba3d61`, `9a59138`) are still in
-  `develop` for forensic reference. ADR-002's squash-merge is what keeps them off
-  `main`.
+  `develop` for forensic reference. ADR-002's squash-merge keeps them off `main`.
 
 ## Reference — preserved, not released
 

@@ -1,77 +1,79 @@
-<!-- updated: 2026-12-04T10:45:00+02:00 -->
+<!-- updated: 2026-12-04T18:30:00+02:00 -->
 
 # STATE
 
-> **Phase 7 (The Storefront) is complete on `develop`, and the release train moved
-> on as well.** Q8 was merged: `origin/main` is the `v0.6.0` squash commit, the tag
-> exists, `develop` was back-merged, and `release/v0.7.0` is cut, bumped to `0.7.0`
-> and pushed with an open PR (**Q9**). This session finished the storefront, fixed
-> four defects it exposed, and refreshed every handoff file.
+> **Phase 8 (Branch Agent) is complete on `develop`.** The till now exists: an
+> Electron app with a local SQLite that sells with no internet and syncs itself when
+> the line returns. Q9 was merged, so `v0.7.0` is tagged on `main`, `develop` was
+> back-merged and `release/v0.8.0` is cut and pushed with an open PR (**Q10**).
 
-| Field                   | Value                                                               |
-| ----------------------- | ------------------------------------------------------------------- |
-| **phase**               | 7 — storefront: **COMPLETE**                                        |
-| **branch**              | `develop` = `0e3e230` on the remote (+ 2 local commits, see below)  |
-| **main**                | `0f52a5c` = tag **`v0.6.0`** (Phase 6 release, merged)              |
-| **release/v0.7.0**      | cut from `develop`, pushed; PR open, awaiting squash-merge (**Q9**) |
-| **last completed item** | C — handoff refresh + zips                                          |
-| **next item**           | Prompt #11 — Phase 8 (Branch Agent)                                 |
-| **blocked_by**          | nothing on the code path; the `v0.7.0` merge is a human click       |
-| **safe_to_resume_at**   | `apps/store/`; migrations continue at `0036` (`0033`–`0035` used)   |
+| Field                   | Value                                                                     |
+| ----------------------- | ------------------------------------------------------------------------- |
+| **phase**               | 8 — branch agent: **COMPLETE**                                            |
+| **branch**              | `develop` = `bb8a792` (+ handoff commit)                                  |
+| **main**                | `3cfe597` = tag **`v0.7.0`** (Phase 7 release, squash-merged)             |
+| **release/v0.8.0**      | cut from `develop`, versions bumped to `0.8.0`, pushed; PR open (**Q10**) |
+| **last completed item** | E — handoff refresh + zips                                                |
+| **next item**           | Prompt #12 — Phase 9 (Admin Dashboard)                                    |
+| **blocked_by**          | nothing on the code path; the `v0.8.0` merge is a human click             |
+| **safe_to_resume_at**   | `apps/admin/`; migrations unchanged at `0035` (this phase is client-side) |
 
 ## verified_commands (right now)
 
-| Command                                 | Result                                 |
-| --------------------------------------- | -------------------------------------- |
-| `pnpm typecheck`                        | 10/10, 0 errors ✅                     |
-| `pnpm lint`                             | 10/10, 0 warnings ✅                   |
-| `pnpm build`                            | 2/2, store static export included ✅   |
-| `pnpm test:core`                        | 150 passed ✅                          |
-| `pnpm test:db`                          | **118/118** ✅ (89 + **29** `api_rls`) |
-| `pnpm test:api`                         | **420 passed, 29 files** ✅            |
-| `pnpm --filter @biggest/store test:e2e` | **6 passed, 1 skipped** ✅ (14.8s)     |
-| `wrangler dev` + `/health`              | boots clean, 200 ✅                    |
+| Command                                    | Result                                      |
+| ------------------------------------------ | ------------------------------------------- |
+| `pnpm typecheck`                           | **11/11**, 0 errors ✅                      |
+| `pnpm lint`                                | **11/11**, 0 warnings ✅                    |
+| `pnpm build`                               | **3/3** — admin, store, **branch-agent** ✅ |
+| `pnpm test:core`                           | 150 passed ✅                               |
+| `pnpm test:db`                             | 118/118 ✅                                  |
+| `pnpm test:api`                            | 420 passed, 29 files ✅                     |
+| `pnpm --filter @biggest/branch-agent test` | **40 passed, 6 files** ✅                   |
+| `pnpm --filter @biggest/store test:e2e`    | 6 passed, 1 skipped ✅                      |
 
-## What Phase 7 delivered
+## What Phase 8 delivered
 
-| Piece                       | Where                                                                                                                         |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Public catalogue functions  | `0033_storefront_catalog.sql` — categories, branches, models, model details; GUC-scoped, `anon`-executable                    |
-| Public routes               | `services/api/src/routes/storefront.ts` + `services/storefront.ts` — `/v1/storefront/{categories,branches,models,models/:id}` |
-| API client                  | `apps/store/src/lib/api.ts` — `/v1/storefront/*` + `POST /v1/online-orders`, `X-Storefront-Token`                             |
-| Cart                        | `apps/store/src/store/cart.ts` — Zustand + `persist` (localStorage), variant-keyed lines                                      |
-| Pages                       | `/`, `/category/[slug]`, `/product/[id]`, `/cart`, `/checkout`, `/order/success` — all exported statically, hydration islands |
-| Checkout + WhatsApp + Pixel | branch-aware retry, `wa.me` deep link, `PageView`/`ViewContent`/`AddToCart`/`InitiateCheckout`/`Purchase`                     |
-| E2E                         | `apps/store/e2e/store.spec.ts` (7 cases), `playwright.config.ts` on port `3100`                                               |
+| Piece          | Where                                 | What it does                                                         |
+| -------------- | ------------------------------------- | -------------------------------------------------------------------- |
+| Electron shell | `apps/branch-agent/src/main/index.ts` | SQLite → local server → window; sandboxed renderer, no Node          |
+| Local schema   | `src/db/schema.ts` + `migrate.ts`     | 15 tables mirroring Postgres; versioned by `user_version`            |
+| Local reads    | `src/db/queries.ts`                   | Catalogue, search, exact barcode/SKU scan, stock from the ledger     |
+| Offline sale   | `src/main/sales.ts`                   | One transaction: header + lines + ledger + outbox; invoice numbering |
+| Offline login  | `src/main/pin.ts`                     | PBKDF2 verification of the server's hash format                      |
+| Printing       | `src/main/printer.ts`                 | ESC/POS receipt as a byte buffer, invoice QR, Test Print             |
+| Sync push/pull | `src/sync/engine.ts`                  | Per-entry verdicts; change-log pages applied before the cursor moves |
+| Sync loop      | `src/sync/loop.ts`                    | Every 30 s, non-blocking, status for the UI                          |
+| Local API      | `src/main/server.ts`                  | Hono on **127.0.0.1:4000**, serves the UI + `/api/*`                 |
+| POS            | `src/renderer/`                       | Login, scanner-driven cart, cash/card, sale-complete screen          |
+
+## Verified end to end (browser run against the real server)
+
+Signed in offline with the seeded PIN → 12 products rendered → scanned `0001-01-M`
+→ cart line added → paid by cash → **`ALX-TILL-1-000001`**, total `£450.00` → screen
+checked visually. The only console noise was the deliberate 503 from the
+unconfigured printer (printing must never block a sale).
 
 ## Fixed this session (each with the proof)
 
-| Symptom (before)                                            | Cause                                                      | Now                                            |
-| ----------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------- |
-| `GET /v1/storefront/*` **500 under concurrency**            | a pooled socket was reused across requests (D-75)          | per-transaction connection: **0/192** failures |
-| checkout **silently never submitted** (no error shown)      | the store origin was not in `CORS_ORIGINS`                 | store ports listed; E2E checkout passes        |
-| `INSUFFICIENT_STOCK` on an "available" product              | `available` is tenant-wide; the guard is per **warehouse** | checkout retries the next branch               |
-| a branch retry → **409 idempotency mismatch**               | the key was bound to the body                              | one key per attempt                            |
-| the **second order of the day collides** on its number      | `fn_online_order_number` used `count(*) + 1`               | `0035`: `max(...) + 1` under an advisory lock  |
-| stale `next dev` cache served a deleted product / 404 shell | `.next` Data Cache outlived a DB change                    | clean build renders 40 real models             |
-| lint 10/10 → 1 error                                        | throwaway probe scripts left in the tree                   | removed                                        |
+| Symptom (before)                                    | Cause                                                     | Now                                         |
+| --------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------- |
+| a scanned code added nothing to the cart            | the scanner hook kept its own copy of the input state     | the code is read from the event itself      |
+| `?` — the production window would load a blank page | the local server never served the built renderer          | static serving added; `/` returns the shell |
+| `esbuild`/Vite not resolvable in the package        | pnpm's strict node_modules; `plugin-react@6` needs Vite 8 | declared + versions aligned                 |
 
 ## Safety net
 
-- `main` = `0f52a5c` = **`v0.6.0`**; `v0.5.0` and earlier tags are intact.
+- `main` = `3cfe597` = **`v0.7.0`**; `v0.6.0` and earlier tags intact.
 - Broken history at `archive/main-broken-2026-11-30`; dead session at
-  `phase4-wip-safety-20261130-085534` (+ tag) — both untouched.
-- **No `db:reset`, no `db:migrate`.** `0035` was applied with `psql -f` and journaled
-  by name; the journal and `pg_proc` agree.
-- The local dev catalogue was made realistic rather than faked: test-created models
-  and warehouses were removed, and one real `stock_receipts` document stocks the
-  store branch. No seed file and no test fixture was changed.
+  `phase4-wip-safety-20261130-085534` (+ tag) — untouched.
+- **No server migration this phase.** `0035` is still the last migration; Phase 8 is
+  entirely client-side, so the API, the DB and the store are unchanged.
+- No Phase-2…7 table, route or service was modified.
 
 ## Open questions
 
-Q2, Q6, Q7, Q8 are resolved. **Q9 is the only open action**: merge
-`release/v0.7.0`. Q3 (branch protection) remains non-blocking. See
-`handoff/QUESTIONS.md`.
+Q2, Q6, Q7, Q8, Q9 are resolved. **Q10 is the only open action**: merge
+`release/v0.8.0`. Q3 (branch protection) remains non-blocking.
 
 ---
 
@@ -80,29 +82,27 @@ Q2, Q6, Q7, Q8 are resolved. **Q9 is the only open action**: merge
 ```
 RESUME_POINT 2026-12-04 · biggest-erp
 
-branch            develop = origin/develop @ 0e3e230 (+ 2 local commits, clean)
-main              0f52a5c             (= tag v0.6.0, Phase 6 release, merged)
-release/v0.7.0    <pushed>            (open PR — squash-merge is a HUMAN action, Q9)
-tag v0.7.0        NOT created          (correct: main has not moved to Phase 7)
-phase             7 COMPLETE           (storefront: mig 0033-0035, routes, cart,
-                                       pages, checkout+WhatsApp+Pixel, E2E)
-next              prompt #11 — Phase 8 (Branch Agent). Start at apps/branch-agent/,
-                  migration 0036, one SECURITY DEFINER orchestrator per write path,
-                  one api_rls block each.
+branch            develop @ bb8a792 (+ handoff commit), clean
+main              3cfe597             (= tag v0.7.0, Phase 7 release, merged)
+release/v0.8.0    cut, 0.8.0 bumped, pushed  (PR open — Q10, a HUMAN action)
+tag v0.8.0        NOT created          (correct: main has not moved to Phase 8)
+phase             8 COMPLETE           (branch-agent: Electron + SQLite + sync + POS)
+next              prompt #12 — Phase 9 (Admin Dashboard). apps/admin/, no migration
+                  needed unless the dashboard needs a new read; keep D-78…D-80.
 
-gates             typecheck 10/10 · lint 10/10 · build 2/2 · test:core 150
-                  test:db 118/118 · test:api 420 (29 files) · test:e2e 6 passed
-                  1 skipped (no sold-out model in the seed)
-                  withSystem call sites = 2 (guard green, D-75 explains why)
+gates             typecheck 11/11 · lint 11/11 · build 3/3 · test:core 150
+                  test:db 118/118 · test:api 420 · branch-agent 40 · store E2E 6+1skip
 
 BLOCKED_ON_HUMAN
-  Q9: open https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.7.0
-      → CI green → Squash and merge → reply "PR merged".
-      Then: tag v0.7.0 → back-merge main into develop → delete release/v0.7.0.
+  Q10: open https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.8.0
+       → CI green → Squash and merge → reply "PR merged".
+       Then: tag v0.8.0 → back-merge main into develop → delete release/v0.8.0.
 
 DO_NOT_TOUCH
   archive/*, phase4-wip-safety-20261130-085534, main-broken-archive,
   docs/SPEC.md, brand/logo.webp, packages/core/src/code-template/**,
-  migrations 0000–0011 and the seed (byte-identical to phase3-done),
-  apps/store/next.config.ts `output: "export"` (D-76).
+  migrations 0000-0011 and the seed (byte-identical to phase3-done),
+  apps/store/next.config.ts `output: "export"` (D-76),
+  apps/branch-agent/src/db/migrate.ts PRAGMA user_version (add a block, never edit
+  an applied one — an installed till already has the old file on disk).
 ```

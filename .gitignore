@@ -35,6 +35,9 @@ Thumbs.db
 *.sqlite3
 *.db
 apps/branch-agent/release/
+# Branch Agent build output (esbuild bundle + Vite export)
+apps/branch-agent/dist/
+apps/branch-agent/renderer/
 
 # test coverage output
 coverage/

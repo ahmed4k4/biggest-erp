@@ -1,6 +1,6 @@
 {
   "name": "@biggest/config",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "description": "Shared Tailwind CSS v4 preset, ESLint flat config and TypeScript bases for the BIGGEST monorepo.",

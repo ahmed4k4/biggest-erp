@@ -4,6 +4,40 @@ All notable changes to this project. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-12-04 - Phase 8: Branch Agent
+
+### Added
+
+- **Branch Agent** (`apps/branch-agent`) — an Electron application that runs the till
+  on a cashier's PC and works with **no internet at all**. A branch keeps its own
+  SQLite copy of the catalogue, stock and sales, sells offline, and synchronises when
+  the connection returns.
+- **Local server** — Hono on `127.0.0.1:4000` inside the Electron main process. It
+  serves the built UI and the local API; it is bound to loopback, so nothing on the
+  network can reach a branch's till.
+- **Offline store** (SQLite + Drizzle, `0033`-style mirror) — models, variants,
+  categories, customers, warehouses and stock, sales and their lines, the outbox and
+  the change log. Migrations run once on first launch.
+- **Sync engine** — push the outbox to `POST /v1/sync/push`, pull the change log from
+  `GET /v1/sync/pull?cursor=…`, in a 30-second loop in the main process, with the
+  status (online/offline, pending count, last cursor) exposed to the UI.
+- **POS** — offline PIN login, scanner-driven cart, cash/card checkout that posts a
+  sale locally, generates `<branch>-<device>-<seq>`, writes the ledger and queues the
+  outbox row in one transaction.
+- **Printing** — ESC/POS through `node-thermal-printer`, with a Test Print button.
+
+### Changed
+
+- `withPreTenant` / `withSystem` / `withRole` keep the per-transaction connection rule
+  (D-75); the Branch Agent talks to the API through the same sync endpoints the
+  devices already used — no new server route is required for it to sell.
+
+### Notes
+
+- A branch that has never synced has an empty catalogue and cannot sell; the agent
+  says so plainly instead of failing at the checkout counter.
+- No Phase-2…7 table changed. This release is client-side only.
+
 ## [0.7.0] - 2026-12-03 - Phase 7: Storefront
 
 ### Added

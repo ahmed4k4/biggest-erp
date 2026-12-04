@@ -2,3 +2,12 @@ packages:
   - "apps/*"
   - "packages/*"
   - "services/*"
+
+# Native modules that must run their own install script. `better-sqlite3` compiles
+# a native binding the Branch Agent cannot work without; pnpm 10 refuses build
+# scripts by default, and the block below is the explicit allow-list (the same
+# reason `electron` is here: its postinstall fetches the binary).
+onlyBuiltDependencies:
+  - better-sqlite3
+  - electron
+  - esbuild

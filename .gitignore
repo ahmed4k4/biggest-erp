@@ -39,6 +39,9 @@ apps/branch-agent/release/
 # test coverage output
 coverage/
 **/coverage/
+# Playwright artefacts (traces, screenshots, last-run state)
+apps/store/test-results/
+apps/store/playwright-report/
 
 # Worker dev secrets (never commit real values; use .dev.vars.example)
 .dev.vars

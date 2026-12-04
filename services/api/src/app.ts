@@ -12,6 +12,7 @@ import { cashboxRoutes } from "./routes/cashbox";
 import { attendanceRoutes } from "./routes/attendance";
 import { onlineOrderRoutes } from "./routes/onlineOrders";
 import { returnRoutes } from "./routes/returns";
+import { storefrontRoutes } from "./routes/storefront";
 import { catalogRoutes } from "./routes/catalog";
 import { branchRoutes } from "./routes/branches";
 import { customerRoutes } from "./routes/customers";
@@ -53,7 +54,13 @@ export function createApp() {
     const middleware = cors({
       origin: (origin) => (origins.includes(origin) || origins.includes("*") ? origin : null),
       allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-      allowHeaders: ["Authorization", "Content-Type", "X-Idempotency-Key", "X-Request-Id"],
+      allowHeaders: [
+        "Authorization",
+        "Content-Type",
+        "X-Idempotency-Key",
+        "X-Request-Id",
+        "X-Storefront-Token",
+      ],
       exposeHeaders: ["X-Request-Id", "Idempotent-Replayed", "Retry-After"],
       credentials: true,
       maxAge: 600,
@@ -83,6 +90,7 @@ app.route("/v1/cashbox-sessions", cashboxRoutes);
 app.route("/v1/attendance", attendanceRoutes);
 app.route("/v1/online-orders", onlineOrderRoutes);
 app.route("/v1/sales", returnRoutes);
+app.route("/v1/storefront", storefrontRoutes);
 
   if (process.env.NODE_ENV === "test" || process.env.API_LOG_LEVEL === "error") {
     logger.info("api.app_created", { version: "1" });

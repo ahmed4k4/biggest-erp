@@ -3,7 +3,7 @@ import { zValidator } from "@hono/zod-validator";
 import { validationHook } from "../middleware/validation";
 import type { AppEnv } from "../types";
 import { Errors } from "../lib/errors";
-import { getSql, withRole } from "../db/client";
+import { withPreTenant, withRole } from "../db/client";
 import {
   ACCESS_TTL_SECONDS,
   REFRESH_TTL_SECONDS,
@@ -123,11 +123,19 @@ authRoutes.post("/login", zValidator("json", LoginBody, validationHook), async (
   // function that returns the same record `findUserByPhone` did, so the owner role
   // is no longer taken in TypeScript. RLS hides `user_roles` and `user_branches`
   // from a pre-tenant caller, which is why the lookup has to be a function at all.
-  const rows = await getSql(c.env)<UserRecord[]>`
-    SELECT user_id AS id, company_id, phone, full_name_ar, full_name_en, pin_hash,
-           is_owner, is_active, two_factor_secret, roles, branch_ids
-      FROM fn_lookup_login_user(${phone})
-  `;
+  // PRE-TENANT. `fn_lookup_login_user` is a SECURITY DEFINER function that returns
+  // the record `findUserByPhone` did, so the owner role is no longer taken in
+  // TypeScript. RLS hides `user_roles` and `user_branches` from a pre-tenant
+  // caller, which is why the lookup has to be a function at all. It runs inside
+  // `withPreTenant` so its connection is opened and closed with the transaction
+  // (D-75): a bare `getSql` read would leave a socket for the next request.
+  const rows = await withPreTenant(c.env, (sql) =>
+    sql<UserRecord[]>`
+      SELECT user_id AS id, company_id, phone, full_name_ar, full_name_en, pin_hash,
+             is_owner, is_active, two_factor_secret, roles, branch_ids
+        FROM fn_lookup_login_user(${phone})
+    `,
+  );
   const user = rows[0] ?? null;
 
   // Constant work whether or not the user exists (verifyPin compares against a
@@ -209,15 +217,20 @@ authRoutes.post("/refresh", zValidator("json", RefreshBody, validationHook), asy
   // PRE-TENANT, now in the database: `fn_lookup_refresh_token` is a SECURITY
   // DEFINER function that answers exactly this question and takes `FOR UPDATE`, so
   // two concurrent refreshes with one token serialise (the second sees
-  // `revoked_at` and is refused). This replaces the 2nd `withSystem` site.
-  const rows = await getSql(c.env)<{
-    token_id: string;
-    user_id: string;
-    company_id: string;
-    expires_at: string;
-  }[]>`
-    SELECT * FROM fn_lookup_refresh_token(${hash})
-  `;
+  // `revoked_at` and is refused). This replaces the 2nd `withSystem` site. The
+  // read runs inside a transaction so its connection is closed with it (D-75).
+  const rows = await withPreTenant(c.env, (sql) =>
+    sql<
+      {
+        token_id: string;
+        user_id: string;
+        company_id: string;
+        expires_at: string;
+      }[]
+    >`
+      SELECT * FROM fn_lookup_refresh_token(${hash})
+    `,
+  );
   const found = rows[0];
   const row = found
     ? { id: found.token_id, user_id: found.user_id, company_id: found.company_id }

@@ -18,7 +18,14 @@ workers_dev = true
 
 [vars]
 ENVIRONMENT = "development"
-CORS_ORIGINS = "http://localhost:3000,http://localhost:3001"
+# Non-secret bindings. `wrangler dev` reads `.dev.vars` FIRST, so these apply only
+# where `.dev.vars` does not set the key (i.e. a deployed Worker).
+#
+# The storefront dev servers are listed because a browser treats an origin absent
+# from the CORS decision as a blocked request (D-76): 3100 is `next dev` for the
+# Playwright suite (both spellings), 3300 serves the static `out/` export.
+CORS_ORIGINS = "http://localhost:3000,http://localhost:3001,http://localhost:3100,http://127.0.0.1:3100,http://127.0.0.1:3300"
+ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:3001,http://localhost:3100,http://127.0.0.1:3100,http://127.0.0.1:3300"
 JWT_ISSUER = "biggest-api"
 JWT_AUDIENCE = "biggest-app"
 

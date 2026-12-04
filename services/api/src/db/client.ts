@@ -17,11 +17,26 @@ import type { Bindings } from "../env";
  * `set_config(…, true)` and `SET LOCAL` are transaction-scoped, so a pooled
  * connection can never carry one request's identity into the next.
  *
- * Two functions exist, and the second one is deliberately small:
+ * Two functions exist as doors, and the second one is deliberately small:
  *   - `withRole`     — the normal path for everything after login.
  *   - `withSystem`   — the *only* legitimate RLS bypass: resolving an identity
  *                      before it is known (device token hash at sync, phone at
  *                      login). Every call site is listed in DECISIONS D-49.
+ *   - `withPreTenant` — a `SECURITY DEFINER` lookup that takes no role at all, so
+ *                      it inherits nothing a later statement could rely on.
+ *
+ * ## Why connections are per-transaction (D-75)
+ *
+ * Cloudflare binds every I/O object to the request that created it, and reusing a
+ * socket opened by an earlier request fails with "Cannot perform I/O on behalf of a
+ * different request" — intermittently, only under concurrency, and only in the real
+ * runtime (a single-isolate test run is sequential and never shows it). So a client
+ * here is created, used and **ended** inside one `BEGIN…COMMIT`; the doors above are
+ * the only way in, and each closes it in `finally`.
+ *
+ * The cost is the TCP handshake per transaction. That is the accepted trade while no
+ * connection proxy is available; Hyperdrive is where the pool belongs, and the day
+ * one is bound, this is the single box to change (see `stream()`).
  */
 export type Sql = postgres.Sql<Record<string, never>>;
 /** Claims ride in the exact shape the Phase-2 policies read. */
@@ -53,16 +68,26 @@ function poolSize(): number {
 }
 export function getSql(env: Pick<Bindings, "DATABASE_URL">): Sql {
   if (cached && cached.url === env.DATABASE_URL) return cached.sql;
-  const sql = postgres(env.DATABASE_URL, {
-    max: poolSize(),
+  const sql = createClient(env, poolSize());
+  cached = { url: env.DATABASE_URL, sql };
+  return sql;
+}
+/**
+ * A NEW postgres.js client. `max` connections, none shared with any other client.
+ *
+ * Kept separate from the `getSql` singleton because a request-scoped transaction
+ * must not share a client with another request: `end()` on a shared client would
+ * tear down a connection a concurrent request is mid-query on (`CONNECTION_ENDED`).
+ */
+function createClient(env: Pick<Bindings, "DATABASE_URL">, max: number): Sql {
+  return postgres(env.DATABASE_URL, {
+    max,
     idle_timeout: 20,
     connect_timeout: 10,
     // Workers has no cross-isolate prepared-statement cache.
     prepare: false,
     onnotice: () => {},
   });
-  cached = { url: env.DATABASE_URL, sql };
-  return sql;
 }
 /** Drop the pool (tests need a fresh URL; shutdown needs a clean close). */
 export async function closeSql(): Promise<void> {
@@ -87,16 +112,15 @@ export async function withRole<T>(
   claims: Claims,
   fn: (sql: Sql) => Promise<T>,
 ): Promise<T> {
-  const sql = getSql(env);
   // postgres.js serialises statements per transaction when they are awaited, so
   // the role and the claims are in place before the first business query. (A
   // previous implementation pipelined them and a device INSERT could be
   // evaluated against an empty claim — that is why the awaits are explicit.)
-  return sql.begin(async (tx) => {
-    await tx.unsafe("SET LOCAL ROLE authenticated");
-    await tx.unsafe("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
-    return fn(tx as unknown as Sql);
-  }) as Promise<T>;
+  return stream(env, async (sql) => {
+    await sql.unsafe("SET LOCAL ROLE authenticated");
+    await sql.unsafe("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
+    return fn(sql);
+  });
 }
 /**
  * Owner-role access. **Bypasses RLS.** Use only where the tenant is unknown.
@@ -115,11 +139,48 @@ export async function withSystem<T>(
   env: Pick<Bindings, "DATABASE_URL">,
   fn: (sql: Sql) => Promise<T>,
 ): Promise<T> {
-  const sql = getSql(env);
-  return sql.begin(async (tx) => {
-    await tx.unsafe("SET LOCAL ROLE postgres");
-    return fn(tx as unknown as Sql);
-  }) as Promise<T>;
+  return stream(env, async (sql) => {
+    await sql.unsafe("SET LOCAL ROLE postgres");
+    return fn(sql);
+  });
+}
+/**
+ * Run a PRE-TENANT lookup that takes no role.
+ *
+ * For a `SECURITY DEFINER` function that already answers exactly one question
+ * (`fn_lookup_login_user`, `fn_lookup_refresh_token`). Deliberately sets NO role:
+ * any later statement on this connection must not inherit one, which is stronger
+ * than `withSystem` (whose whole point is the owner role) and is why login and
+ * refresh do not count as owner-role sites. A plain query here would fail on RLS,
+ * which is a good property — it cannot silently read the wrong tenant.
+ */
+export async function withPreTenant<T>(
+  env: Pick<Bindings, "DATABASE_URL">,
+  fn: (sql: Sql) => Promise<T>,
+): Promise<T> {
+  return stream(env, fn);
+}
+/**
+ * Run `fn` in ONE transaction on a connection that is opened and closed here.
+ *
+ * The only place a request-scoped client is created. A FRESH client (never the
+ * shared `getSql` one) is used, so two concurrent requests cannot end each other's
+ * connection; `end({ timeout: 5 })` in `finally` closes it on both paths — commit
+ * and throw — so a request never leaves a socket for the next one to inherit
+ * (D-75). An `end` failure is swallowed: the work has already committed or rolled
+ * back, and a close error is not the caller's problem.
+ */
+async function stream<T>(
+  env: Pick<Bindings, "DATABASE_URL">,
+  fn: (sql: Sql) => Promise<T>,
+): Promise<T> {
+  // One transaction uses one connection; `max: 1` keeps a request to a single socket.
+  const sql = createClient(env, 1);
+  try {
+    return (await sql.begin((tx) => fn(tx as unknown as Sql))) as T;
+  } finally {
+    await sql.end({ timeout: 5 }).catch(() => {});
+  }
 }
 /** SQLSTATE + constraint name, for mapping a database error to an HTTP status. */
 export interface DbError {

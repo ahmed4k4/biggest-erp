@@ -1,6 +1,6 @@
-<!-- updated: 2026-11-30T18:45:00+02:00 -->
+<!-- updated: 2026-12-04T10:30:00+02:00 -->
 
-# DECISIONS — Phase 4
+# DECISIONS — Phase 7
 
 Full reasoning for each is in `docs/DECISIONS.md` (same numbers). D-01…D-43 belong
 to Phases 1–3 and are unchanged.
@@ -43,3 +43,10 @@ to Phases 1–3 and are unchanged.
 - **D-71** — `withSystem` down to **1** call site (the storefront resolver), from 3. Login, refresh-token and attendance lookups are now `SECURITY DEFINER` functions. A test fails if the count rises above 2. — Revisit: any new site needs a D-49 entry.
 - **D-72** — A domain raise in one sync entry is reported `REJECTED` in place, not as a 400 for the whole batch. The comment promised this; the code did not do it. — Revisit: none.
 - **D-73** — Per-ASN login limit (50 / 15 min), additive to per-IP and per-phone, and inert without a `CF-Connecting-ASN` header. — Revisit: the threshold if a real carrier ever trips it.
+
+## Phase 7 (prompt #10) — the storefront
+
+- **D-74** — The public catalogue is read through **three `SECURITY DEFINER` functions** (`fn_storefront_catalog_categories`, `…_branches`, `…_models`, `…_model_details`) in `0033`, which take their tenant from the GUC `app.storefront_company_id` set by `fn_resolve_storefront_token` — never from a parameter. `EXECUTE` is granted to `anon` and `authenticated`; the token (`X-Storefront-Token`) is a **public** credential inlined into the bundle on purpose, and it reaches only `/v1/storefront/*` and `/v1/online-orders`. — Reason: a shopper has no JWT, so something must establish the tenant, and it must not be the caller (the same reasoning as D-66). A `company_id` parameter can therefore only ever be *rejected*. — Revisit: never; a read path this narrow should not widen.
+- **D-75** — **One connection per transaction.** `withRole`, `withSystem` and the new `withPreTenant` each open a fresh postgres.js client, run inside `BEGIN…COMMIT`, and `end()` it in `finally`; nothing is pooled in the isolate. — Reason: Cloudflare binds every I/O object to the request that created it, so reusing a socket opened by an earlier request fails with *"Cannot perform I/O on behalf of a different request"* — intermittently, only under concurrency, and **only in the real runtime** (the sequential vitest harness can never show it). This was found in Phase 7 by hitting the live Worker concurrently: 6/15 failures before, 0/192 after. — Cost: a TCP handshake per transaction. — Revisit: the day a connection proxy (Hyperdrive) is bound, `stream()` in `services/api/src/db/client.ts` is the single place to change. `withPreTenant` exists so a pre-tenant `SECURITY DEFINER` lookup sets **no role at all** (stronger than `withSystem`), which is why login and refresh still do not count as owner-role sites and the `withSystem ≤ 2` guard keeps passing.
+- **D-76** — The storefront is **`output: "export"`** (static HTML, no server): the home, category and product pages fetch the catalogue at *build time*, and a client island re-fetches stock/price on mount. The dev-server CORS list therefore names the store ports (`3000`, `3100`, `3300`) explicitly, because a browser treats an origin missing from the CORS decision as a blocked request — which presented as a checkout that silently never submitted. — Reason of the export: the free plan has no server, and the SPEC asks for pages that do not wake a Worker per visit (§4.2). — Known trade: a model added after a build has no prerendered page until the next build. — Revisit: if the catalogue churns faster than the deploy cadence, add an SSR host rather than dropping the export.
+- **D-77** — The online-order number is allocated as **`max(today's WEB numbers) + 1` under a per-tenant advisory lock**, not `count(*) + 1` (`0035`). — Reason: `count(*) + 1` collides on the second order of the same day, and it counts rows written in another format (the seed's `ON-…`). Both were reproduced; the customer saw a failed checkout. — Revisit: never.

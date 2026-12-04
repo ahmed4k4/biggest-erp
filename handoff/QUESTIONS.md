@@ -1,35 +1,49 @@
-<!-- updated: 2026-12-03T19:20:00+02:00 -->
+<!-- updated: 2026-12-04T10:45:00+02:00 -->
 
 # QUESTIONS — open questions for the reviewer
 
-> **Status after prompt #9 (Phase 7).** Q2, Q6 and Q7 are **RESOLVED**. Q4 is
-> confirmed as squash-merge-only (ADR-002). Q5 is answered below. **Q8 is the only
-> item that needs you**: the Phase-6 release PR is open and `gh` is not installed
-> here, so the merge cannot be performed from this machine.
+> **Status after prompt #10 (Phase 7).** Q8 is **RESOLVED** (the `v0.6.0` PR was
+> squash-merged and tagged). **Q9 is the only item that needs you**: the Phase-7
+> release PR is open and `gh` is not installed here, so the merge cannot be
+> performed from this machine.
 
 ---
 
-## Q8 (BLOCKING — human action) — merge the `v0.6.0` release PR
+## Q9 (BLOCKING — human action) — merge the `v0.7.0` release PR
 
 **URL:**
 
 ```
-https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.6.0
+https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.7.0
 ```
 
 **Exact steps:**
 
 1. Open the URL and create the PR. Title:
+   `release: v0.7.0 — Phase 7 (Storefront)`. Body: `handoff/PR-v0.7.0.md`.
+2. Wait for CI green — `gates`, `smoke`, `security`.
+3. **Squash and merge** (ADR-002). GitHub's generated title is fine — the merge
+   *type* is what matters.
+4. Reply **"PR merged"**.
+
+**What happens next.** The next session tags `v0.7.0` on `main`, back-merges, and
+cuts `release/v0.8.0`. `v0.7.0` is **not** tagged now — a tag must point at a
+commit that exists on `main`.
+
+## Q8 (RESOLVED 2026-12-04) — merge the `v0.6.0` release PR
+
+> **RESOLVED.** `origin/main` moved to `f52a5c` (squash commit, single parent).
+> `v0.6.0` was tagged on `main`, `develop` was back-merged (`0e3e230`), and
+> `release/v0.6.0` was deleted locally and on the remote. Kept below for the record.
+
+**Exact steps (as issued):**
+
+1. Open the URL and create the PR. Title:
    `release: v0.6.0 — Phase 6 (Returns, Reports, Pickup)`. Body:
    `handoff/PR-v0.6.0.md`.
 2. Wait for CI green — `gates`, `smoke`, `security`.
-3. **Squash and merge** (ADR-002). GitHub's generated title
-   (`Release/v0.6.0 (#N)`) is fine — the merge *type* is what matters.
+3. **Squash and merge** (ADR-002).
 4. Reply **"PR merged"**.
-
-**What happens next.** The next session tags `v0.6.0` on `main`, back-merges, and
-cuts `release/v0.7.0`. `v0.6.0` is **not** tagged now — a tag must point at a
-commit that exists on `main`.
 
 ## Q7 (RESOLVED 2026-12-03) — merge the `v0.5.0` release PR
 

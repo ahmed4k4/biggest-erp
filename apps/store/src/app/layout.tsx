@@ -3,6 +3,7 @@ import { fontVariables } from "@/lib/fonts";
 import { dirAttributes, DEFAULT_LOCALE } from "@biggest/i18n";
 import { ToastProvider, TooltipProvider } from "@biggest/ui";
 import { ShellProvider } from "@/components/shell-provider";
+import { MetaPixel } from "@/components/meta-pixel";
 import "./globals.css";
 
 const locale = DEFAULT_LOCALE; // Arabic-first. Static export => one prerendered shell.
@@ -72,6 +73,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <ToastProvider>{children}</ToastProvider>
           </TooltipProvider>
         </ShellProvider>
+        <MetaPixel />
       </body>
     </html>
   );

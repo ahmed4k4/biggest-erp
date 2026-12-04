@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, IconButton, Reveal } from "@biggest/ui";
 import { useLocale, useT } from "@biggest/i18n";
-import { mockProducts } from "@/data/mock-products";
+import { getCategories, getModels, type Category, type ProductSummary } from "@/lib/api";
+import { toDisplayProduct } from "@/lib/adapt";
+import type { DisplayProduct } from "@/lib/display";
 import { ProductCard } from "./product-card";
 
 /**
@@ -37,14 +39,36 @@ function scrollMetrics(el: HTMLElement): { pos: number; max: number } {
  * The scroll area is a labelled `region` + `tabIndex=0`, which is what makes it
  * operable with arrow keys on desktop (WCAG 2.1.1).
  */
-export function ProductRail() {
+export function ProductRail({ initialProducts }: { initialProducts: ProductSummary[] }) {
   const t = useT();
   const { locale } = useLocale();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [atStart, setAtStart] = useState(true);
   const [atEnd, setAtEnd] = useState(false);
+  const [models, setModels] = useState<ProductSummary[]>(initialProducts);
+  const [categories, setCategories] = useState<Category[]>([]);
 
-  const products = mockProducts.slice(0, 8);
+  // Build-time products paint immediately; the island then refreshes them so stock
+  // and prices are current on a page that was rendered hours ago at build time.
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([getModels({ limit: 8 }), getCategories()])
+      .then(([page, cats]) => {
+        if (cancelled) return;
+        setModels(page.models);
+        setCategories(cats);
+      })
+      .catch(() => {
+        /* keep the build-time list rather than emptying the rail */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const products = useMemo<DisplayProduct[]>(() => {
+    return models.map((m) => toDisplayProduct(m, categories.find((c) => c.id === m.category_id)));
+  }, [models, categories]);
 
   function updateEdges() {
     const el = scrollerRef.current;

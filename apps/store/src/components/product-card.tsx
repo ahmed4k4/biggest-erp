@@ -4,7 +4,7 @@ import Link from "next/link";
 import { cn } from "@biggest/ui";
 import { useLocale, useT } from "@biggest/i18n";
 import { Money } from "./money";
-import type { MockProduct } from "@/data/mock-products";
+import type { DisplayProduct } from "@/lib/display";
 
 const TONE_BG = {
   ink: "bg-ink-950 text-paper",
@@ -13,7 +13,7 @@ const TONE_BG = {
   line: "bg-ink-800 text-paper",
 } as const;
 
-export function ProductCard({ product, index }: { product: MockProduct; index: number }) {
+export function ProductCard({ product, index }: { product: DisplayProduct; index: number }) {
   const t = useT();
   const { locale } = useLocale();
   const name = locale === "ar" ? product.nameAr : product.nameEn;
@@ -23,7 +23,7 @@ export function ProductCard({ product, index }: { product: MockProduct; index: n
   return (
     <article className="group relative flex h-full flex-col">
       <Link
-        href={`#${product.slug}`}
+        href={`/product/${product.slug}`}
         className="flex h-full flex-col focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
       >
         {/* No aria-label.

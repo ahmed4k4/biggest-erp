@@ -2,13 +2,16 @@
 
 import { ArrowRight, Button, Reveal } from "@biggest/ui";
 import { useT } from "@biggest/i18n";
-import { mockBranches } from "@/data/mock-products";
+import type { Branch } from "@/lib/api";
 
 /**
  * Manifesto — the one paragraph that explains the house, set on ink so the page
  * has a deliberate tonal break between the product rails.
+ *
+ * The branch list is real: `branches` comes from the storefront API, so the "find a
+ * branch" promise names the shops that actually exist rather than a fixture.
  */
-export function Manifesto() {
+export function Manifesto({ branches }: { branches: Branch[] }) {
   const t = useT();
 
   return (
@@ -61,10 +64,10 @@ export function Manifesto() {
               id="branches"
               className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-5"
             >
-              {mockBranches.map((branch) => (
-                <li key={branch.nameEn} className="text-small text-paper/80">
-                  <span className="block font-medium text-paper">{branch.nameAr}</span>
-                  <span className="tnum block text-caption text-paper/50">{branch.cityAr}</span>
+              {branches.map((branch) => (
+                <li key={branch.id} className="text-small text-paper/80">
+                  <span className="block font-medium text-paper">{branch.name_ar}</span>
+                  <span className="tnum block text-caption text-paper/50">{branch.city_ar}</span>
                 </li>
               ))}
             </ul>

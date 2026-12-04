@@ -3,7 +3,7 @@
 # GIT-LOG — `origin/main..develop` (newest first)
 
 `main` = `3cfe597` (= tag **`v0.7.0`**, the Phase-7 release — merged before this
-session). `develop` = `bb8a792` (**57** commits). `release/v0.8.0` points at the
+session). `develop` = `b218431` (**58** commits). `release/v0.8.0` points at the
 same commit as `develop`.
 
 ```text

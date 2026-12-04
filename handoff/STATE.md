@@ -10,7 +10,7 @@
 | Field                   | Value                                                                     |
 | ----------------------- | ------------------------------------------------------------------------- |
 | **phase**               | 8 — branch agent: **COMPLETE**                                            |
-| **branch**              | `develop` = `b218431`                                  |
+| **branch**              | `develop` = `b218431`                                                     |
 | **main**                | `3cfe597` = tag **`v0.7.0`** (Phase 7 release, squash-merged)             |
 | **release/v0.8.0**      | cut from `develop`, versions bumped to `0.8.0`, pushed; PR open (**Q10**) |
 | **last completed item** | E — handoff refresh + zips                                                |
@@ -82,7 +82,7 @@ Q2, Q6, Q7, Q8, Q9 are resolved. **Q10 is the only open action**: merge
 ```
 RESUME_POINT 2026-12-04 · biggest-erp
 
-branch            develop @ bb8a792 (+ handoff commit), clean
+branch            develop @ b218431, clean (pushed)
 main              3cfe597             (= tag v0.7.0, Phase 7 release, merged)
 release/v0.8.0    cut, 0.8.0 bumped, pushed  (PR open — Q10, a HUMAN action)
 tag v0.8.0        NOT created          (correct: main has not moved to Phase 8)

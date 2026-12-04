@@ -1,26 +1,46 @@
-<!-- updated: 2026-12-04T10:30:00+02:00 -->
+<!-- updated: 2026-12-04T18:30:00+02:00 -->
 
 # TESTS — last run of every gate
 
-## Final (Phase 7 complete)
+## Final (Phase 8 complete)
 
-| Gate      | Command                                | Result                                                    | Timestamp              |
-| --------- | -------------------------------------- | --------------------------------------------------------- | ---------------------- |
-| typecheck | `pnpm typecheck`                       | ✅ 10/10, 0 errors                                        | 2026-12-04T10:05+02:00 |
-| lint      | `pnpm lint`                            | ✅ 10/10, 0 warnings                                      | 2026-12-04T10:04+02:00 |
-| build     | `pnpm build`                           | ✅ 2/2 (store static export included)                     | 2026-12-04T10:12+02:00 |
-| test:core | `pnpm test:core`                       | ✅ 150 passed                                             | 2026-12-04T09:40+02:00 |
-| test:db   | `pnpm test:db`                         | ✅ **118/118** (89 + **29** `api_rls`)                    | 2026-12-04T10:01+02:00 |
-| test:api  | `pnpm --filter @biggest/api test`      | ✅ **420 passed, 29 files**                               | 2026-12-04T10:02+02:00 |
-| test:e2e  | `pnpm --filter @biggest/store test:e2e`| ✅ **6 passed, 1 skipped** (see below)                    | 2026-12-04T10:40+02:00 |
+| Gate      | Command                                   | Result                                                        | Timestamp              |
+| --------- | ----------------------------------------- | ------------------------------------------------------------- | ---------------------- |
+| typecheck | `pnpm typecheck`                          | ✅ **11/11**, 0 errors                                        | 2026-12-04T18:05+02:00 |
+| lint      | `pnpm lint`                               | ✅ **11/11**, 0 warnings                                      | 2026-12-04T18:04+02:00 |
+| build     | `pnpm build`                              | ✅ **3/3** (admin, store, **branch-agent**)                   | 2026-12-04T18:06+02:00 |
+| test:core | `pnpm test:core`                          | ✅ 150 passed                                                 | 2026-12-04T18:02+02:00 |
+| test:db   | `pnpm test:db`                            | ✅ 118/118                                                    | 2026-12-04T18:02+02:00 |
+| test:api  | `pnpm test:api`                           | ✅ **420 passed**, 29 files                                   | 2026-12-04T18:03+02:00 |
+| test:agent| `pnpm --filter @biggest/branch-agent test`| ✅ **40 passed, 6 files**                                     | 2026-12-04T18:08+02:00 |
+| test:e2e  | `pnpm --filter @biggest/store test:e2e`   | ✅ 6 passed, 1 skipped                                        | 2026-12-04 (Phase 7)   |
 
-## Phase 7 — the new tests
+## Phase 8 — the 40 Branch Agent tests
 
-| Suite                    | Cases | Proves                                                                                                                                        |
-| ------------------------ | ----- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `storefront.test.ts`     | 12    | anonymous read of categories / models / details / branches with a valid token; 401 with no token and with an unknown token; filtering, search, paging, limit clamp; another tenant's model is 404; the token authorises **no** staff route |
-| `api_rls.sql` block 26   | 3     | the four catalogue functions are `prosecdef`, carry no `PUBLIC` grant and are executable by `anon`; the GUC scopes every row, and **46 models for the tenant vs 0 for a foreign tenant** |
-| `store.spec.ts` (E2E)    | 7     | home renders real products + categories; product → size → add to cart → cart shows the line; the cart survives a reload (localStorage); the quantity control updates the total; an invalid phone is refused client-side; a valid checkout reaches `/order/success`; out-of-stock disables the button |
+| Suite            | Cases | Proves                                                                                                                                                                                                                                         |
+| ---------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sales.test.ts`  | 10    | header + lines + ledger + **exactly one** outbox row in one transaction; the payload is the API's own `CreateSaleBody`; sequential invoice per device; invoice ≤ 40 chars; **over-stock refused with nothing written**; the sequence **rolls back** on a failed sale; empty cart / bad qty / unknown variant refused; change computed; synced marking |
+| `sync.test.ts`   | 11    | push APPLIED→SYNCED, ALREADY_APPLIED→SYNCED, **REJECTED→FAILED with its code and never re-sent**, NOT_YET_APPLICABLE stays pending, network failure keeps pending + counts attempts, 429 keeps pending; pull applies a model change and moves the cursor, applies incoming stock as a ledger row, **a re-delivered page does not double-apply**, a failed pull keeps the cursor; a full cycle reports a UI-able status |
+| `db.test.ts`     | 6     | **every drizzle table exists after `migrate()`** (drift guard); migrating twice is idempotent; exact barcode/SKU lookup (a prefix does **not** match); stock is reported per variant including zero; a `%` in the search term is literal; no ids → no rows |
+| `printer.test.ts`| 6     | ESC/POS init + Arabic code page; the invoice number, total and change are on the paper; the QR carries the invoice number; the buffer ends with a full cut; money has no float drift; same input → same bytes |
+| `pin.test.ts`    | 5     | a server-format hash verifies offline; a wrong PIN is a mismatch, not an exception; **100 000 iterations** verifies; a bcrypt row is refused as `UNSUPPORTED_FORMAT`; malformed input is a mismatch |
+| `invoice.test.ts`| 3     | `<branch>-<label>-<seq>` shape; ≤ 40 chars for any label; sequence readable at the end                                                                                                                             |
+
+### Verified against the real thing
+
+A browser drove the running till (local server + seeded SQLite): sign in with the
+seeded PIN → 12 products → scan `0001-01-M` → cart line → pay cash →
+`ALX-TILL-1-000001`, `£450.00`. The screen was checked visually (dark mode, total,
+pay buttons). The only console noise was the deliberate 503 from the unconfigured
+printer — printing must never block a sale.
+
+## Phase 7 — the storefront tests (unchanged)
+
+| Suite                | Cases | Proves                                                                                 |
+| -------------------- | ----- | -------------------------------------------------------------------------------------- |
+| `storefront.test.ts` | 12    | anonymous reads; 401 with no/unknown token; filter/search/paging; other tenant is 404 |
+| `api_rls.sql` #26    | 3     | 46 models for the tenant vs **0** for a foreign one; definer-only, no `PUBLIC`         |
+| `store.spec.ts`      | 7     | home, product → cart, persistence, qty, phone validation, checkout, sold-out           |
 
 **The one skip is honest, not hidden.** *"Out-of-stock disables its add-to-cart"* skips when the catalogue has no sold-out model — the seed keeps every model stocked, so there is nothing to assert. The test finds a sold-out model from the API and skips only when none exists; the six mandatory cases in the brief all run and pass.
 

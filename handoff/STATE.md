@@ -10,7 +10,7 @@
 | Field                   | Value                                                                     |
 | ----------------------- | ------------------------------------------------------------------------- |
 | **phase**               | 8 — branch agent: **COMPLETE**                                            |
-| **branch**              | `develop` = `bb8a792` (+ handoff commit)                                  |
+| **branch**              | `develop` = `6c0a3f8`                                  |
 | **main**                | `3cfe597` = tag **`v0.7.0`** (Phase 7 release, squash-merged)             |
 | **release/v0.8.0**      | cut from `develop`, versions bumped to `0.8.0`, pushed; PR open (**Q10**) |
 | **last completed item** | E — handoff refresh + zips                                                |

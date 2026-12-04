@@ -3,10 +3,11 @@
 # GIT-LOG — `origin/main..develop` (newest first)
 
 `main` = `3cfe597` (= tag **`v0.7.0`**, the Phase-7 release — merged before this
-session). `develop` = `bb8a792` (**56** commits). `release/v0.8.0` points at the
+session). `develop` = `bb8a792` (**57** commits). `release/v0.8.0` points at the
 same commit as `develop`.
 
 ```text
+6c0a3f8 phase8(docs): handoff refresh for the Branch Agent
 bb8a792 phase8(branch-agent): offline Electron till with a local SQLite and a sync engine
 167cfc5 chore(release): sync develop with v0.7.0
 10d8980 phase7(docs): GIT-LOG and reviewer handoff for the Phase-7 release

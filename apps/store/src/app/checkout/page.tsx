@@ -73,17 +73,42 @@ export default function CheckoutPage() {
     setSubmitting(true);
 
     try {
-      // One id per submission: a double-tap replays instead of ordering twice.
-      const clientUuid = crypto.randomUUID();
-      const created = await createOrder({
-        branchId: checked.value.branchId,
-        clientUuid,
+      const body = (branch: string) => ({
+        branchId: branch,
         lines: lines.map((l) => ({
           variant_id: l.variantId,
           qty: l.qty,
           unit_price: l.unitPrice,
         })),
       });
+
+      // The order reserves stock in the warehouse of the branch it is placed against,
+      // so the branch must actually hold every line. The order form cannot know that
+      // (the catalogue's `available` flag is tenant-wide), and a customer who picks a
+      // branch that is out of their size would otherwise get a bare
+      // "INSUFFICIENT_STOCK". So a rejected branch is dropped from the list and the
+      // order is retried against the next one; only when NO branch can fill it does
+      // the customer see the error.
+      //
+      // The idempotency key is per ATTEMPT, not per tap: the key is bound to the
+      // request body (D-53), and a retry sends a different `branch_id`, so reusing
+      // one key would be refused as a mismatch (409) instead of creating the order.
+      const candidates = [checked.value.branchId, ...branches.map((b) => b.id).filter((id) => id !== checked.value.branchId)];
+      let created: Awaited<ReturnType<typeof createOrder>> | null = null;
+      let lastError: unknown = null;
+      for (const candidate of candidates) {
+        try {
+          created = await createOrder({ ...body(candidate), clientUuid: crypto.randomUUID() });
+          break;
+        } catch (error) {
+          lastError = error;
+          const code = error instanceof StorefrontError ? error.code : "";
+          if (code !== "INSUFFICIENT_STOCK") throw error;
+          // This branch cannot fill the basket; try the next one.
+          setBranches((current) => current.filter((b) => b.id !== candidate));
+        }
+      }
+      if (!created) throw lastError;
 
       // The message is built from what the shopper is looking at, not from the
       // response, so a slow API cannot produce a link listing different items.

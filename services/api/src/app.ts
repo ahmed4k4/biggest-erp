@@ -13,6 +13,7 @@ import { attendanceRoutes } from "./routes/attendance";
 import { onlineOrderRoutes } from "./routes/onlineOrders";
 import { returnRoutes } from "./routes/returns";
 import { storefrontRoutes } from "./routes/storefront";
+import { reportRoutes } from "./routes/reports";
 import { catalogRoutes } from "./routes/catalog";
 import { branchRoutes } from "./routes/branches";
 import { customerRoutes } from "./routes/customers";
@@ -91,6 +92,7 @@ app.route("/v1/attendance", attendanceRoutes);
 app.route("/v1/online-orders", onlineOrderRoutes);
 app.route("/v1/sales", returnRoutes);
 app.route("/v1/storefront", storefrontRoutes);
+app.route("/v1/reports", reportRoutes);
 
   if (process.env.NODE_ENV === "test" || process.env.API_LOG_LEVEL === "error") {
     logger.info("api.app_created", { version: "1" });

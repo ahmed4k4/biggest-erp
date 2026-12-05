@@ -34,6 +34,13 @@ export function AdminTopbar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const items = useNavItems();
+  // The active item follows the URL, so the breadcrumb and the rail agree with the
+  // page actually on screen (they used to be pinned to the dashboard).
+  const activeKey =
+    items.find(
+      (item) => item.ready && item.href !== "/" && pathname.startsWith(item.href.replace(/\/$/, "")),
+    )?.key ?? "dashboard";
+  const activeItem = items.find((item) => item.key === activeKey);
 
   // ⌘K / Ctrl-K opens the command palette.
   useEffect(() => {
@@ -58,9 +65,9 @@ export function AdminTopbar() {
   }));
 
   const crumbPath =
-    pathname === "/login"
+    pathname === "/login" || pathname === "/login/"
       ? [t.admin.console, t.admin.loginTitle]
-      : [t.admin.console, t.admin.dashboard];
+      : [t.admin.console, activeItem?.label ?? t.admin.dashboard];
 
   return (
     <>
@@ -142,7 +149,7 @@ export function AdminTopbar() {
 
         {/* Mobile nav */}
         <div id="admin-mobile-nav" hidden={!menuOpen} className="border-t border-border lg:hidden">
-          <AdminSidebar current="dashboard" />
+          <AdminSidebar current={activeKey} />
         </div>
       </header>
 

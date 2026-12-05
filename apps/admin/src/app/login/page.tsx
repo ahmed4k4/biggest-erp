@@ -1,53 +1,82 @@
 "use client";
 
-import { useState } from "react";
-import {
-  ArrowRight,
-  Button,
-  Card,
-  CardBody,
-  Checkbox,
-  Input,
-  Select,
-  Tooltip,
-  Wordmark,
-  Info,
-} from "@biggest/ui";
+import { Suspense, useEffect, useState } from "react";
+
+import { useRouter, useSearchParams } from "next/navigation";
+
+import { ArrowRight, Button, Card, CardBody, Input, Wordmark } from "@biggest/ui";
+
 import { useLocale, useT } from "@biggest/i18n";
 
+import { ApiError, login, readSession } from "@/lib/api";
+import { safeNext } from "@/lib/safe-next";
+
 /**
- * Login placeholder — no authentication in this phase.
+ * Sign in.
  *
- * What it deliberately DOES do:
- *   - lays out a real, accessible form (labels, autocomplete, 48px fields)
- *   - keeps the submit honest: it is a no-op that reports "not enabled yet"
- *     rather than pretending to sign in
- *   - explains the phase in a visible note, so nobody mistakes it for a bug
+ * The credentials are the ones the POS uses: an employee's phone and PIN, checked by
+ * `POST /v1/auth/login`, which returns a short-lived access token. The admin keeps
+ * **only** that token (see `lib/api.ts`), so a console left open on a shared machine
+ * stops working on its own.
  *
- * The split layout is the brand's: ink type panel on one side, form on the
- * other; on mobile the panel collapses to a masthead.
+ * ## Why the form redirects to `?next=`
+ *
+ * A deep link to `/sales` while signed out sends the operator to `/login/?next=%2Fsales`
+ * and back to where they were, instead of dropping them on the dashboard to start
+ * over. `next` is validated to be a path on this origin — an open redirect is a
+ * phishing primitive, and this form would be a perfect weapon for it.
+ *
+ * ## Why the Suspense boundary
+ *
+ * A static export prerenders this page, and `useSearchParams()` needs a boundary:
+ * without one Next refuses to export the route, because there is no request to read
+ * `next` from at build time. The fallback is the same frame with an empty form.
  */
 export default function LoginPage() {
+  return (
+    <Suspense fallback={<LoginFrame />}>
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+function LoginForm() {
   const t = useT();
   const { locale } = useLocale();
-  const [notified, setNotified] = useState(false);
+  const router = useRouter();
+  const params = useSearchParams();
+  const ar = locale === "ar";
 
-  const branches = [
-    { value: "tahrir", label: locale === "ar" ? "فرع التحرير — القاهرة" : "Tahrir — Cairo" },
-    {
-      value: "citystars",
-      label: locale === "ar" ? "فرع سيتي ستارز — القاهرة" : "City Stars — Cairo",
-    },
-    {
-      value: "san-stefano",
-      label: locale === "ar" ? "سان ستيفانو — الإسكندرية" : "San Stefano — Alexandria",
-    },
-    { value: "mansoura", label: locale === "ar" ? "المنصورة" : "El Mansoura" },
-  ];
+  const [phone, setPhone] = useState("");
+  const [pin, setPin] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Already signed in? Go straight through — a second login would only replace a
+  // perfectly good token.
+  useEffect(() => {
+    if (readSession()) router.replace(safeNext(params.get("next")));
+  }, [router, params]);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      await login(phone.trim(), pin);
+      router.replace(safeNext(params.get("next")));
+    } catch (e) {
+      setError(
+        e instanceof ApiError ? e.message : ar ? "تعذّر تسجيل الدخول." : "Could not sign in.",
+      );
+      setPin("");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <div className="grid min-h-dvh lg:grid-cols-2">
-      {/* Brand panel */}
       <aside className="relative hidden overflow-hidden border-e border-line bg-ink-950 p-10 text-paper lg:flex lg:flex-col lg:justify-between">
         <span className="bg-hatch absolute inset-0 opacity-15" aria-hidden="true" />
         <div className="relative">
@@ -55,7 +84,7 @@ export default function LoginPage() {
         </div>
         <div className="relative">
           <p className="font-display text-[clamp(2.4rem,4.6vw,4rem)] uppercase leading-[0.88] text-paper">
-            {locale === "ar" ? (
+            {ar ? (
               <>
                 فرع واحد.
                 <br />
@@ -73,18 +102,12 @@ export default function LoginPage() {
               </>
             )}
           </p>
-          <p className="mt-6 max-w-sm text-small leading-relaxed text-paper/60">
-            {locale === "ar"
-              ? "كل عملية بيع وكل حركة مخزون تُسجَّل مرة واحدة وتظهر في كل الفروع."
-              : "Every sale and every stock movement is recorded once and visible across every branch."}
-          </p>
         </div>
         <p className="relative font-mono text-[11px] uppercase tracking-wide-label text-paper/40">
           Cairo · Giza · Alexandria · Mansoura
         </p>
       </aside>
 
-      {/* Form panel */}
       <main id="main" className="flex items-center justify-center px-4 py-10">
         <div className="w-full max-w-sm">
           <div className="mb-8 lg:hidden">
@@ -92,87 +115,84 @@ export default function LoginPage() {
           </div>
 
           <h1 className="text-h2 font-semibold tracking-tight text-fg">{t.admin.loginTitle}</h1>
-          <p className="mt-2 text-small text-muted">{t.admin.loginLede}</p>
+          <p className="mt-2 text-small text-muted">
+            {ar ? "رقم الموبايل والرقم السري." : "Your phone number and PIN."}
+          </p>
 
           <Card className="mt-6">
-            <CardBody className="flex flex-col gap-4 p-5">
-              <form
-                className="flex flex-col gap-4"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  setNotified(true);
-                }}
-              >
+            <CardBody className="p-5">
+              <form className="flex flex-col gap-4" onSubmit={submit}>
                 <Input
-                  label={t.admin.loginEmail}
-                  type="email"
-                  name="email"
+                  label={ar ? "الموبايل" : "Phone"}
+                  type="tel"
+                  name="phone"
                   autoComplete="username"
-                  inputMode="email"
-                  placeholder={t.admin.loginEmailPlaceholder}
+                  inputMode="tel"
+                  placeholder="+201000000000"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
                   dir="ltr"
+                  data-testid="login-phone"
                 />
                 <Input
-                  label={t.admin.loginPassword}
+                  label={ar ? "الرقم السري" : "PIN"}
                   type="password"
-                  name="password"
+                  name="pin"
                   autoComplete="current-password"
-                  placeholder={t.admin.loginPasswordPlaceholder}
+                  inputMode="numeric"
+                  placeholder="••••"
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value)}
                   dir="ltr"
-                />
-                <Select
-                  label={t.admin.loginBranch}
-                  options={branches}
-                  defaultValue="tahrir"
-                  name="branch"
+                  data-testid="login-pin"
                 />
 
-                <div className="flex items-center justify-between gap-3">
-                  <Checkbox label={t.admin.loginRemember} name="remember" />
-                  <a
-                    href="#forgot"
-                    className="inline-flex min-h-11 items-center rounded-(--radius-ui-sm) px-1 text-caption text-muted underline decoration-1 underline-offset-4 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                  >
-                    {t.admin.loginForgot}
-                  </a>
-                </div>
+                {error ? (
+                  <p role="alert" className="text-small text-danger" data-testid="login-error">
+                    {error}
+                  </p>
+                ) : null}
 
-                <Button type="submit" variant="solid" size="md" block>
-                  {t.admin.loginSubmit}
+                <Button
+                  type="submit"
+                  variant="solid"
+                  size="md"
+                  block
+                  disabled={busy || !phone || !pin}
+                  data-testid="login-submit"
+                >
+                  {busy ? "…" : t.admin.loginSubmit}
                   <ArrowRight className="size-4" />
                 </Button>
               </form>
-
-              <p className="flex items-start gap-2 rounded-(--radius-ui-sm) border border-dashed border-border bg-surface-muted/50 p-3 text-caption text-muted">
-                <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                {t.admin.loginPlaceholderNote}
-              </p>
-
-              <p role="status" aria-live="polite" className="min-h-4 text-caption text-fg">
-                {notified
-                  ? locale === "ar"
-                    ? "المصادقة غير مفعّلة بعد — سيتم تجاهل هذا الإدخال."
-                    : "Authentication is not enabled yet — this input will be ignored."
-                  : ""}
-              </p>
             </CardBody>
           </Card>
 
-          <div className="mt-6 flex items-center justify-between text-caption text-muted">
-            <Tooltip content={locale === "ar" ? "الرجوع إلى المتجر" : "Back to the store"}>
-              <a
-                href="#store"
-                className="inline-flex min-h-11 min-w-11 items-center rounded-(--radius-ui-sm) px-1 underline decoration-1 underline-offset-4 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                {locale === "ar" ? "المتجر" : "Storefront"}
-              </a>
-            </Tooltip>
-            <span className="font-mono text-[11px]" dir="ltr">
-              v0.1.0
-            </span>
-          </div>
+          <p className="mt-4 text-caption text-muted">
+            {ar
+              ? "نفس بيانات دخول الكاشير على جهاز الفرع."
+              : "The same credentials you use on the till."}
+          </p>
         </div>
       </main>
+    </div>
+  );
+}
+
+/**
+ * The prerender fallback: the same layout, without the parts that need a browser.
+ *
+ * It is deliberately the real frame rather than a spinner — the export is what a
+ * visitor sees for the first instant, and a flash of "loading" on a login screen
+ * reads as a broken app.
+ */
+function LoginFrame() {
+  return (
+    <div className="grid min-h-dvh place-items-center px-4">
+      <div className="w-full max-w-sm">
+        <Wordmark size="sm" withTagline={false} className="items-start" />
+        <p className="mt-6 text-small text-muted">…</p>
+      </div>
     </div>
   );
 }

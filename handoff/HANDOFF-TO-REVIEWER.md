@@ -1,88 +1,85 @@
-<!-- updated: 2026-12-04T18:30:00+02:00 -->
+<!-- updated: 2026-12-05T09:30:00+02:00 -->
 
-# HANDOFF TO REVIEWER — Phase 8
+# HANDOFF TO REVIEWER — Phase 9
 
-**Status: Phase 8 (The Branch Agent) is complete on `develop` and `release/v0.8.0`.
-`v0.7.0` was released (`main` = `3cfe597`). The Phase-8 release PR awaits a human
-squash-merge — QUESTIONS Q10.**
+**Status: Phase 9 (Admin Dashboard) is complete on `develop` and `release/v0.9.0`.
+`v0.8.0` was released (`main` = `ededda4`). The Phase-9 release PR awaits a human
+squash-merge — QUESTIONS Q11.**
 
 ---
 
-## PHASE 8 — the till
+## PHASE 9 — the console
 
 ### 1. State
 
-| Field             | Value                                                                  |
-| ----------------- | ---------------------------------------------------------------------- |
-| phase             | 8 — branch agent: **COMPLETE**                                         |
-| branch            | `develop` `bb8a792` · `main` = `3cfe597` = tag **`v0.7.0`**            |
-| release branch    | `release/v0.8.0` = `bb8a792`, pushed; versions at `0.8.0`              |
-| last completed    | E — handoff refresh + zips                                             |
-| next item         | Prompt #12 — Phase 9 (Admin Dashboard)                                 |
-| blocked_by        | nothing on the code path; the `v0.8.0` merge awaits a human            |
-| safe_to_resume_at | `apps/admin/`; no migration needed (this phase is client-side only)    |
+| Field             | Value                                                                 |
+| ----------------- | --------------------------------------------------------------------- |
+| phase             | 9 — admin dashboard: **COMPLETE**                                     |
+| branch            | `develop` `1923ec6` · `main` = `ededda4` = tag **`v0.8.0`**           |
+| release branch    | `release/v0.9.0` = `1923ec6`, pushed; versions at `0.9.0`             |
+| last completed    | D — handoff refresh + zips                                            |
+| next item         | Prompt #13 — Phase 10 (Reporting & Hardware Integration)               |
+| blocked_by        | nothing on the code path; the `v0.9.0` merge awaits a human           |
+| safe_to_resume_at | `apps/admin/`; migrations end at **`0036`**                          |
 
-**Verified:** typecheck 11/11 · lint 11/11 · build **3/3** · test:core 150 ·
-test:db 118 · test:api 420 · **branch-agent 40 (6 files)** · store E2E 6+1 skip.
+**Verified:** typecheck 11/11 · lint 11/11 · build **4/4** · test:core 150 ·
+ test:db 118 · test:api 432 · **admin 11** · **admin e2e 12** · branch-agent 40.
 
 ### 2. What it is
 
-An Electron app on the cashier's PC. It holds the branch's catalogue, stock,
-customers and sales in SQLite, sells with no network, prints an ESC/POS receipt, and
-runs a 30-second push/pull loop against `/v1/sync/*`.
+A static-export Next console that talks to the API with the operator's JWT. Four
+report functions (`0036`) compute every figure in SQL, so a card cannot disagree
+with the page it links to.
 
-| Piece          | Where                             | Contract it keeps                                              |
-| -------------- | --------------------------------- | -------------------------------------------------------------- |
-| A sale         | `src/main/sales.ts`               | four writes, **one transaction**; invoice `<branch>-<label>-<seq>` |
-| Sync push      | `src/sync/engine.ts`              | the server's **per-entry** verdict decides APPLIED/FAILED      |
-| Sync pull      | `src/sync/engine.ts`              | page applied, then the cursor — a crash re-delivers, never skips |
-| Offline login  | `src/main/pin.ts`                 | the API's PBKDF2 format, 100 000 iterations, verified locally  |
-| Printing       | `src/main/printer.ts`             | ESC/POS byte buffer + invoice QR, testable without hardware    |
-| Local API      | `src/main/server.ts`              | Hono on **127.0.0.1 only**; serves the UI and `/api/*`          |
+| Piece            | Where                                  | Contract it keeps                                        |
+| ---------------- | -------------------------------------- | -------------------------------------------------------- |
+| Report functions | `0036_admin_reports.sql`               | SECURITY INVOKER, RLS decides visibility; windows clamped |
+| Report routes    | `routes/reports.ts`                    | `requireAuth` + a permission on every route               |
+| API client       | `apps/admin/src/lib/api.ts`            | one short-lived token; 401 signs out, 403 does not        |
+| Auth guard       | `apps/admin/src/lib/auth.ts`           | a usability layer; the API is the boundary                |
+| Pages            | `apps/admin/src/app/*`                 | dashboard, catalogue, inventory, sales, customers, settings |
 
-### 3. Fixed while building it
+### 3. Fixed this session
 
-| Symptom                                         | Cause                                              | Now                                    |
-| ----------------------------------------------- | -------------------------------------------------- | -------------------------------------- |
-| a scanned code added nothing to the cart         | the scanner hook kept a second copy of the input   | the code is read from the event itself |
-| the production window would open a blank page    | the local server never served the built renderer   | static serving added                   |
+| Symptom                                     | Cause                                                     | Now                                  |
+| ------------------------------------------- | --------------------------------------------------------- | ------------------------------------ |
+| CI red on every run                         | `version: 9` vs `packageManager` 10.20 in action-setup     | the key is gone; reads `packageManager` |
+| the trend chart was a solid block           | every bar at 100 % of a same-value max                     | bars scale to the real max           |
+| catalogue / table pages threw               | Radix `Select` empty value; `Table` needs `TableWrapper`    | sentinel + wrapper                   |
 
-### 4. Security review (Phase 8)
+### 4. Security review (Phase 9)
 
-| Check                                                     | Result                                                                                       |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| **A. No raw SQL injection in local queries**               | **Clean.** Every POS read is a Drizzle builder or a prepared statement with bound parameters. The only `exec` is the schema DDL in `migrate.ts`, whose SQL is a constant. A test proves a `%` in the search box is matched literally, not as a wildcard. |
-| **B. Device token stored safely**                          | The token lives in the SQLite `device_state` row, read by the main process at startup and handed only to the HTTP client. It is never sent to the renderer and never logged. |
-| **C. No hardcoded secrets in the Electron bundle**         | **Clean.** The renderer bundle and the main bundle contain no token, key or database URL; the token is data in the local file, not a literal in code. The renderer runs `sandbox: true` with `contextIsolation`. |
-| D. Server reachable from the shop network?                  | **No.** The local server binds `127.0.0.1`; the sale endpoint has no remote auth because no remote caller can reach it. |
-| E. Can a sale exist only locally?                            | No — the outbox row is written in the same transaction, so a committed sale is always queued. |
+| Check                                              | Result                                                                                       |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| **A. Admin token stored safely, no secrets in bundle** | **Clean.** One access token in `localStorage`, no refresh token; no `JWT_SECRET` / `DATABASE_URL` / `service_role` / storefront token in `apps/admin/out`. CSP forbids inline script and there are no third-party scripts. |
+| **B. All API calls use the user's JWT**             | **Clean.** The client attaches `Authorization: Bearer <jwt>` and nothing else — no service key anywhere in the console. |
+| **C. Pages protected by `requireAuth` + RBAC**      | **Yes.** Every route the console calls carries `requireAuth` and a `requirePermission` / `requireAnyPermission`; a test asserts the report endpoint is 401 with no token and 403 for a CASHIER. |
+| D. Open redirect via `?next=`                        | **Closed.** `safeNext` accepts only a path on this origin; absolute, protocol-relative and scheme-smuggled values become `/` (tested). |
+| E. Can a caller read another branch's stock?         | **No.** The inventory report 404s a warehouse the caller cannot see before it is queried. |
 
-### 5. Three-critic results (Phase 8)
+### 5. Three-critic results (Phase 9)
 
-**A — Security.** The token never reaches the renderer; the local server is loopback
-only; every query is parameterised; the renderer is sandboxed with a CSP that allows
-no inline script and no remote code.
+**A — Security.** The token never leaves the browser's storage; the API is the only
+boundary and every route checks it; the open redirect is closed by a tested guard.
 
-**B — Correctness.** A sale is one transaction (a test asserts that an over-stock
-rejection leaves stock, sales and the outbox untouched, and that the invoice
-sequence rolls back). A `REJECTED` sync entry is `FAILED`, never retried forever. A
-re-delivered change-log page does not double-apply. A failed pull leaves the cursor
-where it was.
+**B — Correctness.** The dashboard total is asserted equal to the sales it summarises;
+window and page limits are clamped in the database; the trend scales to the real max;
+a 403 does not sign the operator out.
 
-**C — Architecture.** One implementation per concern; the cloud API is unchanged and
-the till speaks the endpoints devices already used. The local schema is a documented
-mirror with a drift test, so it cannot silently diverge from `schema.ts`.
+**C — Architecture.** The console adds no write path the API lacks — the catalogue
+previews codes rather than POSTing to nothing. The report functions are invoker-only,
+so RLS stays the single authority on visibility.
 
 ### 6. Open question
 
-**Q10** — merge `release/v0.8.0`. Not code; `gh` is not installed here.
+**Q11** — merge `release/v0.9.0`. Not code; `gh` is not installed here.
 
 ---
 
-## PHASE 7 (for the record) — the storefront
+## PHASE 8 (for the record) — the Branch Agent
 
-**Status: Phase 7 is complete on `develop`; `v0.7.0` was tagged on `main` after the
-Q9 squash-merge.**
+**Status: Phase 8 is complete on `develop`; `v0.8.0` was tagged on `main` after the
+Q10 squash-merge.**
 
 ---
 

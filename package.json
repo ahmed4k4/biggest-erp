@@ -1,6 +1,6 @@
 {
   "name": "biggest-erp",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "description": "BIGGEST — multi-branch retail ERP for a men's fashion brand. Monorepo: admin, store, branch-agent, api worker.",
   "packageManager": "pnpm@10.20.0",

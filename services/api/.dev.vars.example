@@ -8,6 +8,6 @@
 DATABASE_URL="postgres://postgres:postgres@localhost:54329/biggest"
 JWT_SECRET="dev-only-secret-change-me-0123456789abcdef"
 ENVIRONMENT="development"
-ALLOWED_ORIGINS="http://localhost:3000,http://localhost:3001,http://localhost:3100,http://127.0.0.1:3100"
+ALLOWED_ORIGINS="http://localhost:3000,http://localhost:3001,http://localhost:3100,http://127.0.0.1:3100,http://127.0.0.1:3300,http://localhost:3200,http://127.0.0.1:3200,http://localhost:3300"
 JWT_ISSUER="biggest-erp"
 JWT_AUDIENCE="biggest-api"

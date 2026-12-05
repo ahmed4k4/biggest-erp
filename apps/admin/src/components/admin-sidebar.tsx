@@ -40,15 +40,16 @@ export function useNavItems(): NavItem[] {
   const labels = useNavLabels();
   return [
     { key: "dashboard", href: "/", label: labels.dashboard, ready: true },
-    { key: "sales", href: "#sales", label: labels.sales, ready: false },
-    { key: "inventory", href: "#inventory", label: labels.inventory, ready: false },
-    { key: "products", href: "#products", label: labels.products, ready: false },
+    { key: "sales", href: "/sales/", label: labels.sales, ready: true },
+    { key: "inventory", href: "/inventory/", label: labels.inventory, ready: true },
+    { key: "products", href: "/catalog/", label: labels.products, ready: true },
     { key: "transfers", href: "#transfers", label: labels.transfers, ready: false },
     { key: "purchaseOrders", href: "#purchase-orders", label: labels.purchaseOrders, ready: false },
-    { key: "branches", href: "#branches", label: labels.branches, ready: false },
-    { key: "staff", href: "#staff", label: labels.staff, ready: false },
+    // The customers list is the only people screen the API exposes, so it takes the
+    // "staff" slot rather than sitting behind a label the route does not support.
+    { key: "staff", href: "/customers/", label: labels.staff, ready: true },
     { key: "reports", href: "#reports", label: labels.reports, ready: false },
-    { key: "settings", href: "#settings", label: labels.settings, ready: false },
+    { key: "settings", href: "/settings/", label: labels.settings, ready: true },
   ];
 }
 

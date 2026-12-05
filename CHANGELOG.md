@@ -4,6 +4,26 @@ All notable changes to this project. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] - 2026-12-04 - Phase 9: Admin Dashboard
+
+### Added
+
+- **Admin dashboard** (`apps/admin`) connected to the live API. Login with a phone and
+  a PIN, a JWT-backed session, and pages for the dashboard, catalogue, inventory,
+  sales, customers and settings — all statically exported, all inside the dark/light
+  design system with RTL.
+- **Report endpoints** (`0036`): `GET /v1/reports/dashboard`, `/reports/sales`,
+  `/reports/inventory` and `/reports/sales/:id`, one `SECURITY DEFINER` function each.
+  They compute in the database so the figures cannot disagree with the ledger.
+- *"The catalogue is read-only"* — the admin shows the code-builder preview from the
+  same `@biggest/core` template the Branch Agent uses to derive a SKU, and says so
+  plainly instead of offering a form that would 404.
+
+### Changed
+
+- CI no longer pins a pnpm version in `pnpm/action-setup`; it reads
+  `packageManager`, which is the version a developer's corepack already uses.
+
 ## [0.8.0] - 2026-12-04 - Phase 8: Branch Agent
 
 ### Added

@@ -3,11 +3,11 @@
 # GIT-LOG — `origin/main..develop` (newest first)
 
 `main` = `ededda4` (= tag **`v0.8.0`**, the Phase-8 release — merged this session).
-`develop` = `21008dc` (**63** commits). `release/v0.9.0` points at the same commit as
+`develop` = `4b22989` (**63** commits). `release/v0.9.0` points at the same commit as
 `develop`.
 
 ```text
-21008dc phase9(admin): dashboard on real report endpoints, plus the CI pnpm fix
+4b22989 phase9(admin): dashboard on real report endpoints, plus the CI pnpm fix
 <ci>    ci: fix pnpm version mismatch (rely on packageManager field)
 <sync>  chore(release): sync develop with v0.8.0
 b218431 phase8(docs): handoff, and the recorded hash
@@ -21,7 +21,7 @@ c0e9110 release: v0.7.0 - Phase 7 (Storefront)
 
 ## Notes
 
-- **`21008dc` is Phase 9.** The admin console on four new report functions (`0036`),
+- **`4b22989` is Phase 9.** The admin console on four new report functions (`0036`),
   plus the CI fix that unblocked the Phase-8 PR. One additive migration; no existing
   table, route or service was changed.
 - The Phase-8 commits above `167cfc5` were squashed onto `main` as `ededda4` and the

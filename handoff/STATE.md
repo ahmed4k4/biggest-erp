@@ -11,7 +11,7 @@
 | Field                   | Value                                                               |
 | ----------------------- | ------------------------------------------------------------------- |
 | **phase**               | 9 — admin dashboard: **COMPLETE**                                   |
-| **branch**              | `develop` = `21008dc`                                               |
+| **branch**              | `develop` = `4b22989`                                               |
 | **main**                | `ededda4` = tag **`v0.8.0`** (Phase 8 release, squash-merged)       |
 | **release/v0.9.0**      | cut, versions at `0.9.0`, pushed; PR open, awaiting merge (**Q11**) |
 | **last completed item** | D — handoff refresh + zips                                          |
@@ -93,9 +93,9 @@ Q2, Q6, Q7, Q8, Q9, Q10 are resolved. **Q11 is the only open action**: merge
 ```
 RESUME_POINT 2026-12-05 · biggest-erp
 
-branch            develop @ 21008dc, clean (pushed)
+branch            develop @ 4b22989, clean (pushed)
 main              ededda4             (= tag v0.8.0, Phase 8 release, merged)
-release/v0.9.0    21008dc, pushed     (PR open — Q11, a HUMAN action)
+release/v0.9.0    4b22989, pushed     (PR open — Q11, a HUMAN action)
 tag v0.9.0        NOT created          (correct: main has not moved to Phase 9)
 phase             9 COMPLETE           (admin console on real report endpoints)
 next              prompt #13 — Phase 10 (Reporting & Hardware Integration).

@@ -1,23 +1,33 @@
-<!-- updated: 2026-12-04T18:30:00+02:00 -->
+<!-- updated: 2026-12-05T09:30:00+02:00 -->
 
 # GIT-LOG — `origin/main..develop` (newest first)
 
-`main` = `3cfe597` (= tag **`v0.7.0`**, the Phase-7 release — merged before this
-session). `develop` = `b218431` (**58** commits). `release/v0.8.0` points at the
-same commit as `develop`.
+`main` = `ededda4` (= tag **`v0.8.0`**, the Phase-8 release — merged this session).
+`develop` = `4b22989` (**63** commits). `release/v0.9.0` points at the same commit as
+`develop`.
 
 ```text
+4b22989 phase9(admin): dashboard on real report endpoints, plus the CI pnpm fix
+<ci>    ci: fix pnpm version mismatch (rely on packageManager field)
+<sync>  chore(release): sync develop with v0.8.0
 b218431 phase8(docs): handoff, and the recorded hash
 b881bce phase8(docs): handoff refresh for the Branch Agent (STATE, TESTS, DECISIONS D-78..D-81)
 bb8a792 phase8(branch-agent): offline Electron till with a local SQLite and a sync engine
 167cfc5 chore(release): sync develop with v0.7.0
 10d8980 phase7(docs): GIT-LOG and reviewer handoff for the Phase-7 release
 7ba3de0 phase7(store): E2E suite, branch-aware checkout, handoff refresh
-4211efe phase7(api): per-transaction connections, storefront CORS, online-order numbering (0035)
-c55099a phase7(store): connect the storefront to the API (B2-B5)
-78fd835 phase7(api): storefront branches read + detail shape fix
-0e3e230 phase7(storefront): public catalogue endpoints (0033) + invoice length fix (0034)
 c0e9110 release: v0.7.0 - Phase 7 (Storefront)
+```
+
+## Notes
+
+- **`4b22989` is Phase 9.** The admin console on four new report functions (`0036`),
+  plus the CI fix that unblocked the Phase-8 PR. One additive migration; no existing
+  table, route or service was changed.
+- The Phase-8 commits above `167cfc5` were squashed onto `main` as `ededda4` and the
+  tag `v0.8.0` points there.
+- `v0.9.0` is **not** tagged: a tag must point at a commit on `main`, and the PR is
+  awaiting a human squash-merge (QUESTIONS Q11).
 a979b5f chore(release): sync develop with v0.6.0
 82507b1 release: v0.6.0 PR body and QUESTIONS Q8
 c86f6a8 phase6(docs): handoff refresh and Phase-7 resume point

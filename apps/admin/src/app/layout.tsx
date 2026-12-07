@@ -3,6 +3,7 @@ import { fontVariables } from "@/lib/fonts";
 import { dirAttributes, DEFAULT_LOCALE } from "@biggest/i18n";
 import { ToastProvider, TooltipProvider } from "@biggest/ui";
 import { AdminShellProvider } from "@/components/admin-shell-provider";
+import { AdminQueryProvider } from "@/components/admin-query-provider";
 import "./globals.css";
 
 const locale = DEFAULT_LOCALE;
@@ -50,9 +51,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           انتقل إلى المحتوى
         </a>
         <AdminShellProvider>
-          <TooltipProvider>
-            <ToastProvider>{children}</ToastProvider>
-          </TooltipProvider>
+          <AdminQueryProvider>
+            <TooltipProvider>
+              <ToastProvider>{children}</ToastProvider>
+            </TooltipProvider>
+          </AdminQueryProvider>
         </AdminShellProvider>
       </body>
     </html>

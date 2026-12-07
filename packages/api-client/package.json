@@ -1,6 +1,6 @@
 {
   "name": "@biggest/api-client",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "description": "Typed client contract for the BIGGEST API Worker (Hono). Skeleton only in this phase.",

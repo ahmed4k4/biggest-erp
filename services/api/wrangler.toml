@@ -24,8 +24,8 @@ ENVIRONMENT = "development"
 # The storefront dev servers are listed because a browser treats an origin absent
 # from the CORS decision as a blocked request (D-76): 3100 is `next dev` for the
 # Playwright suite (both spellings), 3300 serves the static `out/` export.
-CORS_ORIGINS = "http://localhost:3000,http://localhost:3001,http://localhost:3100,http://127.0.0.1:3100,http://127.0.0.1:3300"
-ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:3001,http://localhost:3100,http://127.0.0.1:3100,http://127.0.0.1:3300"
+CORS_ORIGINS = "http://localhost:3000,http://localhost:3001,http://localhost:3100,http://127.0.0.1:3100,http://127.0.0.1:3300,http://localhost:3200,http://127.0.0.1:3200,http://localhost:3300"
+ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:3001,http://localhost:3100,http://127.0.0.1:3100,http://127.0.0.1:3300,http://localhost:3200,http://127.0.0.1:3200,http://localhost:3300"
 JWT_ISSUER = "biggest-api"
 JWT_AUDIENCE = "biggest-app"
 

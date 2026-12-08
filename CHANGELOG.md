@@ -37,6 +37,11 @@ production documentation and the security audit.
   head-office device (whose `branch_id` is legitimately NULL) as `SCOPE_VIOLATION`.
 - **The seed could not run against migration `0014`.** A duplicate-phone twin was
   inserted before `duplicate_of` was set, so the partial unique index rejected it.
+- **The seed set `cashbox.close_requires_zero_diff` to `false`**, while `0022` documents
+  and inserts the default as `true`. A from-scratch database therefore accepted every
+  cashbox discrepancy, and `cashbox-close.test.ts` failed on its **first** run against a
+  fresh seed (it passed on the second only because that test appends a `true` while
+  cleaning up). CI would have been red on every clean database.
 
 ### Changed
 - **Production dependencies carry no critical and no high vulnerability.** `hono`

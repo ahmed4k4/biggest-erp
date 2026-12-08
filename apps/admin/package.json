@@ -1,6 +1,6 @@
 {
   "name": "@biggest/admin",
-  "version": "0.10.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "BIGGEST operations console — fully static Next.js export (no server runtime).",

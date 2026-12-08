@@ -9,13 +9,48 @@
 
 ---
 
-## Q12 (BLOCKING — human action) — merge the `v0.10.0` release PR
+## Q13 (BLOCKING — human action) — merge the final `v1.0.0` release PR
+
+**URL:**
+
+```
+https://github.com/ahmed4k4/biggest-erp/compare/main...release/v1.0.0
+```
+
+**Exact steps:**
+1. Open the URL and create the PR. Title:
+   `release: v1.0.0 — final release: verified, documented, ready`. Body:
+   `handoff/PR-v1.0.0.md`.
+2. Wait for CI green — `gates`, `smoke`, `security`.
+3. **Squash and merge** (ADR-002).
+4. Reply **"PR merged"**.
+
+**What this release is.** The last phase added no business logic. It proved the system
+works end to end (and found two defects that made it *not* work: a new product could
+never reach a till, and no sale could ever sync), wrote the production guide and the
+Arabic user manual, and closed every critical and high vulnerability in the production
+dependency tree.
+
+**After the merge:** tag `v1.0.0` on `main`, back-merge into `develop`, and delete
+`release/v1.0.0`. Then the project is ready for the owner's own deployment —
+`docs/DEPLOYMENT.md`, which has **not** been executed against a real account.
+
+---
+
+## Q12 (RESOLVED 2026-12-08) — merge the `v0.10.0` release PR
+
+> **RESOLVED 2026-12-08.** `origin/main` moved to `f4b81a5` ("Release/v0.10.0 (#7)", a
+> squash commit). `v0.10.0` was tagged on `main` and pushed; `develop` was
+> back-merged (`--no-ff`) and `release/v0.10.0` deleted on the remote. Kept below for
+> the record.
 
 **URL:**
 
 ```
 https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.10.0
 ```
+
+<!-- Original Q12 text follows, for the record. -->
 
 **Exact steps:**
 1. Open the URL and create the PR. Title:

@@ -24,12 +24,43 @@
 -- ── Fixtures ───────────────────────────────────────────────────────────────
 -- Captured as the owner, before any role switch, because a downgraded session
 -- cannot see them (which is the point).
+--
+-- **A second tenant is created here, not assumed.** The production seed has one
+-- company (`biggest`) by design — it is the demo shop, and inventing a second real
+-- tenant in it would be a data change, not a fixture. But this suite's whole point
+-- is the tenant boundary, so the boundary has to exist: the block below creates
+-- `acme` (company, one branch, one warehouse) if it is missing, idempotently, and
+-- the assertions below only ever read it as the owner.
+DO $$
+DECLARE
+  v_big  uuid := (SELECT id FROM companies WHERE slug = 'biggest');
+  v_acme uuid := (SELECT id FROM companies WHERE slug = 'acme');
+BEGIN
+  IF v_acme IS NULL THEN
+    INSERT INTO companies (name_ar, name_en, slug)
+    VALUES ('أكمي', 'ACME', 'acme') RETURNING id INTO v_acme;
+    -- `branches.code` is `char(3)`, so the branch code cannot be 'ACM1'.
+    INSERT INTO branches (company_id, code, name_ar, name_en, city_ar, city_en, timezone, is_active)
+    VALUES (v_acme, 'AC1', 'أكمي 1', 'ACME Branch 1', 'القاهرة', 'Cairo', 'Africa/Cairo', true);
+    INSERT INTO warehouses (company_id, branch_id, kind, code, name_ar, name_en, is_active)
+    SELECT v_acme, b.id, 'BRANCH', 'AC1-WH', 'مخزن أكمي', 'ACME WH', true
+      FROM branches b WHERE b.company_id = v_acme LIMIT 1;
+    INSERT INTO models (company_id, code, name_ar, name_en, category_id, sale_price)
+    SELECT v_acme, '9001', 'موديل أكمي', 'ACME model', id, 100000
+      FROM (SELECT id FROM categories WHERE company_id = v_big LIMIT 1) c;
+  END IF;
+END
+$$;
+
 SELECT c.id AS biggest_id FROM companies c WHERE c.slug = 'biggest' \gset
 SELECT c.id AS acme_id FROM companies c WHERE c.slug = 'acme' \gset
 SELECT b.id AS branch_a FROM branches b
   WHERE b.company_id = :'biggest_id'::uuid ORDER BY b.code LIMIT 1 \gset
 SELECT d.id AS device_id, d.branch_id AS device_branch
-  FROM devices d WHERE d.company_id = :'biggest_id'::uuid ORDER BY d.created_at LIMIT 1 \gset
+  FROM devices d
+ WHERE d.company_id = :'biggest_id'::uuid
+   AND d.branch_id = :'branch_a'::uuid
+ ORDER BY d.created_at LIMIT 1 \gset
 SELECT u.id AS cashier_id FROM users u
   JOIN user_roles r ON r.user_id = u.id
   WHERE u.company_id = :'biggest_id'::uuid AND r.role_code = 'CASHIER'
@@ -50,6 +81,19 @@ SELECT d.id AS sale_device FROM devices d
 SELECT v.id AS variant_id FROM variants v
   WHERE v.company_id = :'biggest_id'::uuid AND v.deleted_at IS NULL
   ORDER BY v.created_at LIMIT 1 \gset
+
+-- Stock for the variant this suite sells.
+--
+-- `test:db` runs **before** `db:seed` in CI, so a suite cannot assume the seed's
+-- inventory exists — and assertion 10 sells three units. Receiving them here is the
+-- fixture's job, and it is what lets the suite run on an empty database as well as a
+-- seeded one. Idempotent: only adds when the variant is short.
+INSERT INTO inventory_movements
+  (company_id, warehouse_id, variant_id, qty, reason, source_entity, source_id, client_uuid, occurred_at)
+SELECT :'biggest_id'::uuid, :'warehouse_a'::uuid, :'variant_id'::uuid, 100,
+       'STOCK_RECEIPT', 'api_rls_fixture', gen_random_uuid(), gen_random_uuid(), now()
+ WHERE (SELECT coalesce(sum(qty), 0) FROM inventory_movements
+         WHERE warehouse_id = :'warehouse_a'::uuid AND variant_id = :'variant_id'::uuid) < 10;
 
 \echo '--- 1. owner connection WITHOUT SET ROLE sees everything (the hazard) ---'
 BEGIN;

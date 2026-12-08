@@ -1,0 +1,34 @@
+# The development database (D-21).
+#
+# A single Postgres container, on a non-default port so it cannot collide with a
+# Postgres a developer already runs for something else. It is deliberately the only
+# service here: the API runs under `wrangler dev`/`vitest` on the host, and the two
+# agents are host processes, so putting them in containers would add a network
+# boundary the product does not have.
+#
+#   docker compose up -d db
+#   pnpm db:migrate && pnpm db:seed
+#
+# The credentials are the throwaway local ones the scripts already default to; they
+# are not a secret and are not used anywhere but a developer's machine.
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: biggest-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: biggest
+    ports:
+      - "54329:5432"
+    volumes:
+      - biggest-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d biggest"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  biggest-db-data:

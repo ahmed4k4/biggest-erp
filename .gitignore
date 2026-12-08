@@ -52,3 +52,15 @@ apps/store/playwright-report/
 
 # Server Agent runtime data (backups, archive, logs, .env)
 apps/server-agent/data/
+# Database dumps, Excel archives and agent data — never committed.
+# A `.dump` is a full copy of the company database and a `.xlsx` archive is the
+# same data in a spreadsheet; either one in git is a data leak, not a build artefact.
+*.dump
+*.dump.partial
+*.xlsx
+*.csv
+apps/server-agent/backups/
+apps/server-agent/archive/
+apps/server-agent/logs/
+# The full-loop E2E's throwaway artefacts, if it ever leaves one behind
+scripts/e2e-out/

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type LoggedInUser, type StatusPayload } from "@/lib/api";
 import { LoginScreen } from "./screens/LoginScreen";
 import { PosScreen } from "./screens/PosScreen";
+import { SettingsScreen } from "./screens/SettingsScreen";
 
 /**
  * The app shell: sign in, then sell.
@@ -17,6 +18,8 @@ import { PosScreen } from "./screens/PosScreen";
 export function App() {
   const [user, setUser] = useState<LoggedInUser | null>(null);
   const [status, setStatus] = useState<StatusPayload | null>(null);
+  /** The hardware screen is a mode, not a route: it never survives a sign-out. */
+  const [showSettings, setShowSettings] = useState(false);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -37,12 +40,20 @@ export function App() {
     return <LoginScreen onSignedIn={setUser} status={status} />;
   }
 
+  if (showSettings) {
+    return <SettingsScreen onBack={() => setShowSettings(false)} />;
+  }
+
   return (
     <PosScreen
       user={user}
       status={status}
       onStatusChange={refreshStatus}
-      onSignOut={() => setUser(null)}
+      onOpenSettings={() => setShowSettings(true)}
+      onSignOut={() => {
+        setShowSettings(false);
+        setUser(null);
+      }}
     />
   );
 }

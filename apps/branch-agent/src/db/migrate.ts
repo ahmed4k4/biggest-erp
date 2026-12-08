@@ -25,7 +25,7 @@ import * as schema from "./schema";
  */
 
 /** Bump this and add a block to `MIGRATIONS` together. */
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 export type LocalDb = BetterSQLite3Database<typeof schema> & { $client: Database.Database };
 /** The raw better-sqlite3 handle, for the synchronous transactions Drizzle cannot span. */
@@ -268,7 +268,34 @@ CREATE TABLE IF NOT EXISTS invoice_sequences (
 );
 `;
 
-const MIGRATIONS: Record<number, string> = { 1: V1 };
+const MIGRATIONS: Record<number, string> = {
+  1: V1,
+  // Version 2 is applied statement-by-statement by `migrate()` (two guarded
+  // `ALTER TABLE`s); the value here is the human-readable record of the step.
+  2: "ALTER TABLE sales ADD COLUMN eta_status TEXT; -- + device_state.eta_enabled",
+};
+
+/**
+ * Migration 2 — the ETA stub (D-86).
+ *
+ * One nullable column, not a table: the ETA status is a property of a sale, and
+ * it starts NULL because nothing has been sent. `ALTER TABLE … ADD COLUMN` is
+ * the one change SQLite can make without rebuilding the table, so an existing
+ * till upgrades with no data movement. The same migration adds the till-level
+ * `device_state.eta_enabled` flag — the settings toggle (D-86) — because both are
+ * the ETA stub's state and belong to the same schema version.
+ *
+ * SQLite has no `ADD COLUMN IF NOT EXISTS`, so each step is guarded by a
+ * `PRAGMA table_info` check in `migrate()`: `user_version` makes the pair run once
+ * on a normal upgrade, and the guard makes it safe if a database was ever left
+ * half-versioned.
+ */
+function migrateEta(): { sales: string; deviceState: string } {
+  return {
+    sales: `ALTER TABLE sales ADD COLUMN eta_status TEXT;`,
+    deviceState: `ALTER TABLE device_state ADD COLUMN eta_enabled INTEGER NOT NULL DEFAULT 0;`,
+  };
+}
 
 /**
  * Bring a database to `SCHEMA_VERSION`.
@@ -279,6 +306,11 @@ const MIGRATIONS: Record<number, string> = { 1: V1 };
 export function migrate(db: Database.Database): { from: number; to: number } {
   const from = Number(db.pragma("user_version", { simple: true }) ?? 0);
   for (let v = from + 1; v <= SCHEMA_VERSION; v += 1) {
+    if (v === 2) {
+      applyEtaMigration(db);
+      db.pragma(`user_version = ${v}`);
+      continue;
+    }
     const sql = MIGRATIONS[v];
     if (!sql) throw new Error(`No migration for schema version ${v}`);
     db.transaction(() => {
@@ -287,6 +319,21 @@ export function migrate(db: Database.Database): { from: number; to: number } {
     })();
   }
   return { from, to: SCHEMA_VERSION };
+}
+
+/** Migration 2, statement by statement, each skipped if its column already exists. */
+function applyEtaMigration(db: Database.Database): void {
+  const statements = migrateEta();
+  db.transaction(() => {
+    if (!hasColumn(db, "sales", "eta_status")) db.exec(statements.sales);
+    if (!hasColumn(db, "device_state", "eta_enabled")) db.exec(statements.deviceState);
+  })();
+}
+
+/** Whether `table` has a column, by its real name as SQLite reports it. */
+function hasColumn(db: Database.Database, table: string, column: string): boolean {
+  const rows = db.pragma(`table_info(${table})`) as { name: string }[];
+  return rows.some((row) => row.name === column);
 }
 
 /** Open, configure and migrate in one call — what the app uses at startup. */

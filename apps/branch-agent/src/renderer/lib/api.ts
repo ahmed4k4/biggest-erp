@@ -138,7 +138,43 @@ export const api = {
   testPrint: () => request<{ ok: boolean }>("/api/print/test", { method: "POST" }),
 
   syncNow: () => request<{ status: StatusPayload }>("/api/sync/now", { method: "POST" }),
+
+  /* ── hardware diagnostics (D-86) ─────────────────────────────────────────── */
+
+  /** One labelled sample to the printer. `sample` is the closed set the server accepts. */
+  printSample: (sample: PrintSample, iface: PrinterInterface) =>
+    request<{ ok: boolean; sample: PrintSample; bytes: number }>("/api/diagnostics/print", {
+      method: "POST",
+      body: JSON.stringify({ sample, interface: iface }),
+    }),
+
+  printerInfo: () =>
+    request<{ connected: boolean; interface: string | null; width: number }>(
+      "/api/diagnostics/printer",
+    ),
+
+  /** Does a scanned code resolve in this branch? Same lookup as a real scan. */
+  diagnosticsScan: (code: string) =>
+    request<{
+      found: boolean;
+      code: string;
+      product?: { nameEn: string; sizeName: string; colorName: string; stock: number };
+    }>(`/api/diagnostics/scan?code=${encodeURIComponent(code)}`),
+
+  etaSetting: () => request<{ enabled: boolean }>("/api/settings/eta"),
+
+  setEta: (enabled: boolean) =>
+    request<{ enabled: boolean }>("/api/settings/eta", {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    }),
 };
+
+/** The printer's physical connection, as the diagnostics screen asks for it. */
+export type PrinterInterface = "usb" | "network";
+
+/** The four proofs a printer has to pass. */
+export type PrintSample = "receipt" | "qr" | "barcode" | "arabic";
 
 /** Piastres → `E£ 1,234.00`. The single place the division by 100 happens. */
 export function money(piastres: number): string {

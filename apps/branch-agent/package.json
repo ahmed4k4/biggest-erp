@@ -1,6 +1,6 @@
 {
   "name": "@biggest/branch-agent",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "description": "The till that works offline. Electron + SQLite; syncs when the line comes back.",
   "type": "module",

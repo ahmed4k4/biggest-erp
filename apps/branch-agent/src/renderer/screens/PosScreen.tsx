@@ -31,11 +31,13 @@ export function PosScreen({
   user,
   status,
   onStatusChange,
+  onOpenSettings,
   onSignOut,
 }: {
   user: LoggedInUser;
   status: StatusPayload | null;
   onStatusChange: () => void;
+  onOpenSettings: () => void;
   onSignOut: () => void;
 }) {
   const cart = useCart();
@@ -154,6 +156,15 @@ export function PosScreen({
           <span className="muted" style={{ fontSize: 13 }}>
             {user.fullNameEn || user.fullNameAr}
           </span>
+          <button
+            className="btn btn--ghost"
+            onClick={onOpenSettings}
+            style={{ padding: "6px 12px" }}
+            data-testid="open-settings"
+            title="Printer, scanner and tax settings"
+          >
+            Hardware
+          </button>
           <button className="btn btn--ghost" onClick={onSignOut} style={{ padding: "6px 12px" }}>
             Sign out
           </button>

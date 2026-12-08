@@ -231,6 +231,13 @@ export const sales = sqliteTable(
     happenedAtDevice: text("happened_at_device").notNull(),
     /** Local-only until the push confirms; NULL once the server owns the row. */
     syncedAt: text("synced_at"),
+    /**
+     * Egyptian Tax Authority hand-off (D-86). Nothing is sent yet — the stub logs
+     * the payload. `NULL` = not attempted, `PENDING` = queued for ETA, `STUBBED` =
+     * logged by the stub, `FAILED` = the attempt errored. Local-only: it is not
+     * part of the sync payload, so the server's sale never sees it.
+     */
+    etaStatus: text("eta_status"),
     createdAt: text("created_at").notNull(),
   },
   (t) => [
@@ -319,6 +326,12 @@ export const deviceState = sqliteTable("device_state", {
   lastPullAt: text("last_pull_at"),
   lastPushAt: text("last_push_at"),
   lastError: text("last_error"),
+  /**
+   * The ETA toggle (D-86, SQLite migration 2). Off by default: a till that has not
+   * opted in must not even build the payload. It lives here because the ETA
+   * hand-off is the till's own responsibility, not a company-wide server policy yet.
+   */
+  etaEnabled: integer("eta_enabled", { mode: "boolean" }).notNull().default(false),
 });
 
 /**

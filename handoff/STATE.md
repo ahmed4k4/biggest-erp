@@ -11,9 +11,9 @@
 | Field                   | Value                                                                 |
 | ----------------------- | --------------------------------------------------------------------- |
 | **phase**               | 11 — final polish, E2E, documentation, production: **COMPLETE**       |
-| **branch**              | `develop` = `49ea577` (merge of the v1.0.0 release)                    |
+| **branch**              | `develop` = `814fd6a` (merge of the v1.0.0 release)                    |
 | **main**                | `f4b81a5` = tag **`v0.10.0`** (Phase 10 release, squash-merged)       |
-| **release/v1.0.0**      | `e727e42`, pushed; PR open, awaiting (**Q13**)                        |
+| **release/v1.0.0**      | `4238355`, pushed; PR open, awaiting (**Q13**)                        |
 | **last completed item** | E — handoff refresh + final zips                                      |
 | **next item**           | the owner's own deployment — `docs/DEPLOYMENT.md`                     |
 | **blocked_by**          | nothing on the code path; the `v1.0.0` merge is a human click         |

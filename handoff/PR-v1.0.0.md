@@ -20,13 +20,14 @@ documentation and the security audit.
 
 ### Fixed — defects the gates could not see before
 
-| #   | Defect                                                            | Impact                                                 | Fix                                                 |
-| --- | ----------------------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------- |
-| 1   | The change feed carried only the transactional tables             | **a product added on the server never reached a till** | `0037` — five catalogue triggers                    |
-| 2   | The till's HTTP client never sent `X-Idempotency-Key`             | **no sale could ever sync** (400 on every push)        | `createHttpClient` sets it per request              |
-| 3   | `test:db` ran before `db:seed` in CI                              | **`api_rls` (27 assertions) had never executed**       | steps reordered; the suite creates its own fixtures |
-| 4   | `fn_record_attendance` treated a NULL `branch_id` as out-of-scope | a head-office device could not punch                   | scope test separated from the nullable branch       |
-| 5   | The seed inserted a duplicate-phone twin before its mark          | **`pnpm db:seed` failed on `0014`**                    | the mark travels with the INSERT                    |
+| #   | Defect                                                                      | Impact                                                                                   | Fix                                                 |
+| --- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| 1   | The change feed carried only the transactional tables                       | **a product added on the server never reached a till**                                   | `0037` — five catalogue triggers                    |
+| 2   | The till's HTTP client never sent `X-Idempotency-Key`                       | **no sale could ever sync** (400 on every push)                                          | `createHttpClient` sets it per request              |
+| 3   | `test:db` ran before `db:seed` in CI                                        | **`api_rls` (27 assertions) had never executed**                                         | steps reordered; the suite creates its own fixtures |
+| 4   | `fn_record_attendance` treated a NULL `branch_id` as out-of-scope           | a head-office device could not punch                                                     | scope test separated from the nullable branch       |
+| 5   | The seed inserted a duplicate-phone twin before its mark                    | **`pnpm db:seed` failed on `0014`**                                                      | the mark travels with the INSERT                    |
+| 6   | The seed set `cashbox.close_requires_zero_diff = false`; `0022` says `true` | a fresh database accepted every cashbox discrepancy — **CI red on every clean database** | the seed matches the migration                      |
 
 Defects 1 and 2 are the reason this phase exists: each was invisible to its own
 package's tests, and each breaks the system between two packages.

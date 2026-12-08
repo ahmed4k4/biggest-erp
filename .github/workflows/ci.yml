@@ -99,16 +99,19 @@ jobs:
       #      devices, `api_rls` a branch with a warehouse).
       #   3. **test:db before test:api.** The SQL suites are fast and assert the
       #      schema itself; when they fail, the API failure is usually a symptom.
+      #
+      # The shim step connects as the `postgres` superuser (`-U postgres`), because it
+      # creates roles and anonymous connections cannot. A fresh CI database has no
+      # migrations yet, so it is also the step that runs first.
       - name: Apply Supabase shims
         env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/biggest_test
+          PGPASSWORD: postgres
         run: |
           set -euo pipefail
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/supabase-shims.sql
+          psql -h localhost -p 5432 -U postgres -d biggest_test \
+               -v ON_ERROR_STOP=1 -f scripts/supabase-shims.sql
 
       - name: Migrate
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/biggest_test
         run: pnpm db:migrate
 
       - name: Seed (deterministic smoke of the seed path)

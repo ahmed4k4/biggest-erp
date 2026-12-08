@@ -1,6 +1,6 @@
 {
   "name": "@biggest/db",
-  "version": "0.10.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Drizzle schema and SQLite (branch) / Postgres (cloud) plumbing. Placeholder for the data phase.",

@@ -1,41 +1,56 @@
-<!-- updated: 2026-12-05T09:30:00+02:00 -->
+<!-- updated: 2026-12-08T00:00:00+02:00 -->
 
 # STATE
 
-> **Phase 9 (Admin Dashboard) is complete on `develop`.** The console is wired to the
-> API: real KPIs from a new report endpoint, the catalogue, inventory, sales with
-> returns, customers and settings. The CI pnpm mismatch that blocked the Phase-8 PR is
-> fixed too. Q10 was merged, so `v0.8.0` is tagged on `main`, `develop` was
-> back-merged and `release/v0.9.0` is cut and pushed with an open PR (**Q11**).
+> **Phase 10 (Server Agent & Hardware) is complete on `develop` and on
+> `release/v0.10.0`.** The Head Office service takes backups, writes the weekly Excel
+> archive and serves a loopback dashboard; the till has printer, scanner and ETA screens.
+> `v0.9.0` is merged and tagged on `main` (`f424c52`), and `release/v0.10.0` is pushed
+> with an open PR (**Q12**).
 
-| Field                   | Value                                                               |
-| ----------------------- | ------------------------------------------------------------------- |
-| **phase**               | 9 — admin dashboard: **COMPLETE**                                   |
-| **branch**              | `develop` = `4b22989`                                               |
-| **main**                | `ededda4` = tag **`v0.8.0`** (Phase 8 release, squash-merged)       |
-| **release/v0.9.0**      | cut, versions at `0.9.0`, pushed; PR open, awaiting merge (**Q11**) |
-| **last completed item** | D — handoff refresh + zips                                          |
-| **next item**           | Prompt #13 — Phase 10 (Reporting & Hardware Integration)            |
-| **blocked_by**          | nothing on the code path; the `v0.9.0` merge is a human click       |
-| **safe_to_resume_at**   | `apps/admin/`; migrations end at **`0036`**                         |
+| Field                   | Value                                                                 |
+| ----------------------- | --------------------------------------------------------------------- |
+| **phase**               | 10 — server agent & hardware: **COMPLETE**                            |
+| **branch**              | `develop` = `00168ee` (back-merge of the release bump)                 |
+| **main**                | `f424c52` = tag **`v0.9.0`** (Phase 9 release, squash-merged)         |
+| **release/v0.10.0**     | cut, all 13 packages at `0.10.0`, pushed; PR open, awaiting (**Q12**) |
+| **last completed item** | D — handoff refresh + zips                                            |
+| **next item**           | Prompt #14 — Phase 11 (Final Polish & Production)                     |
+| **blocked_by**          | nothing on the code path; the `v0.10.0` merge is a human click        |
+| **safe_to_resume_at**   | `apps/server-agent/`; migrations end at **`0036`**                    |
 
 ## verified_commands (right now)
 
-| Command                                    | Result                                       |
-| ------------------------------------------ | -------------------------------------------- |
-| `pnpm typecheck`                           | **11/11**, 0 errors ✅                       |
-| `pnpm lint`                                | **11/11**, 0 warnings ✅                     |
-| `pnpm build`                               | **4/4** — admin, store, branch-agent, api ✅ |
-| `pnpm test:core`                           | 150 passed ✅                                |
-| `pnpm test:db`                             | 118/118 ✅                                   |
-| `pnpm test:api`                            | **432 passed**, 30 files ✅                  |
-| `pnpm --filter @biggest/admin test`        | **11 passed** ✅                             |
-| `pnpm --filter @biggest/admin test:e2e`    | **12 passed** ✅                             |
-| `pnpm --filter @biggest/branch-agent test` | 40 passed ✅                                 |
+| Command                                    | Result                                                    |
+| ------------------------------------------ | --------------------------------------------------------- |
+| `pnpm typecheck`                           | **13/13**, 0 errors ✅                                    |
+| `pnpm lint`                                | **13/13**, 0 warnings ✅                                  |
+| `pnpm build`                               | **4/4** — admin, store, branch-agent, **server-agent** ✅ |
+| `pnpm test:core`                           | 150 passed ✅                                             |
+| `pnpm test:db`                             | 89/89 ✅ (invariants 13 · rls 17 · transactions 59)       |
+| `pnpm test:api`                            | **432 passed**, 30 files ✅                               |
+| `pnpm --filter @biggest/server-agent test` | **16 passed** ✅                                          |
+| `pnpm --filter @biggest/branch-agent test` | **57 passed** ✅                                          |
+| `pnpm --filter @biggest/admin test`        | **11 passed** ✅                                          |
 
-`pnpm build` reports three turbo tasks because `services/api` has no `build` script
-(it is bundled by wrangler at deploy). The fourth artefact was verified with
-`wrangler deploy --dry-run`, which bundles cleanly at 552 KiB.
+`pnpm build` is now four **real** builds: `services/api` still has no build script (it
+is bundled by wrangler at deploy), and `apps/server-agent` replaced the one former
+gap — a placeholder package with no entry point, which is why `turbo run build` had
+nothing to run for it and the `v0.9.0` gates job went red.
+
+## What Phase 10 delivered
+
+| Piece          | Where                                | What it does                                                      |
+| -------------- | ------------------------------------ | ----------------------------------------------------------------- |
+| Backups        | `apps/server-agent/src/backup.ts`    | `pg_dump` nightly → 7 daily / 4 weekly / 12 monthly; no rotation on failure |
+| Excel archive  | `apps/server-agent/src/excel.ts`     | streaming `.xlsx` → `archive/YYYY/YYYY-MM/week-WW/`                |
+| Row sources    | `apps/server-agent/src/reports.ts`   | paged cursor, parameterised; stock as at the window's end          |
+| Scheduler      | `apps/server-agent/src/scheduler.ts` | two cron jobs, injected; a failed job does not stop the clock      |
+| Dashboard      | `apps/server-agent/src/dashboard.ts` | `127.0.0.1:4001`; last run, disk, pools, two connection lights      |
+| Printer test   | `apps/branch-agent/src/renderer/screens/PrinterDiagnostics.tsx` | one proof per capability (receipt / QR / barcode / Arabic) |
+| Scanner test   | `apps/branch-agent/src/renderer/screens/ScannerDiagnostics.tsx` | keystroke log; "no Enter suffix" ≠ "not found" |
+| ETA stub       | `apps/branch-agent/src/main/eta.ts`  | maps the document, **logs it, sends nothing** (D-86)                |
+| Local fonts    | `apps/{store,admin}/src/lib/fonts.ts` | `next/font/local` over `@fontsource/*` (D-87)                      |
 
 ## What Phase 9 delivered
 

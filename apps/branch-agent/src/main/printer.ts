@@ -156,6 +156,110 @@ export function buildReceipt(input: ReceiptInput): ReceiptBuffer {
   return out;
 }
 
+/** The four things a diagnostics page can prove about a printer, one at a time. */
+export type PrintSample = "receipt" | "qr" | "barcode" | "arabic";
+
+/**
+ * The hardware-test page (D-86): one receipt proving receipt, QR, barcode and
+ * Arabic — **separately**.
+ *
+ * A single combined test is what a shop already prints, and it cannot tell a
+ * cashier *which* capability is broken: a printer that renders Latin but not the
+ * CODEPAGE_1256 bytes looks fine on a receipt with English lines, and one whose
+ * QR module size is ignored looks fine until a scanner is held to it. So the test
+ * prints four labelled sections in one job, and the screen also allows one at a
+ * time — the operator picks, and the buffer says which sample it is.
+ *
+ * `width` follows the paper (48 columns for 80 mm, 32 for 58 mm) so the Arabic
+ * block and the column-aligned totals are not clipped on the narrower roll.
+ */
+export function buildPrintTest(input: {
+  sample: PrintSample;
+  width: number;
+  storeName: string;
+  branchCode: string;
+  /** Printed so the operator can see which interface they chose. */
+  interfaceLabel: string;
+  /** Seconds-resolution clock, so two runs are distinguishable on paper. */
+  now: Date;
+}): ReceiptBuffer {
+  const width = Math.max(24, input.width);
+  const chunks: Uint8Array[] = [];
+  const push = (...bytes: number[]) => chunks.push(new Uint8Array(bytes));
+  const text = (line = "") => chunks.push(enc.encode(`${line}\n`));
+
+  push(...INIT);
+  push(...CODEPAGE_1256);
+  push(...CENTER, ...BOLD_ON, ...DOUBLE_ON);
+  text(input.storeName);
+  push(...DOUBLE_OFF, ...BOLD_OFF);
+  text(`Printer test - ${input.sample.toUpperCase()}`);
+  text(`${input.branchCode} via ${input.interfaceLabel}`);
+  text(input.now.toISOString().slice(0, 19).replace("T", " "));
+  push(...LEFT);
+  text("-".repeat(width));
+
+  if (input.sample === "receipt") {
+    text(twoColumns("Oxford Shirt  2 x 450.00", "900.00", width));
+    text(twoColumns("Chino         1 x 600.00", "600.00", width));
+    text("-".repeat(width));
+    push(...BOLD_ON);
+    text(twoColumns("TOTAL", "1500.00", width));
+    push(...BOLD_OFF);
+    text(twoColumns("Cash", "1500.00", width));
+    text("If these columns line up, the receipt works.");
+  }
+
+  if (input.sample === "qr") {
+    text("Scan this QR with a phone:");
+    push(...CENTER);
+    // `GS ( k` model 2, module size chosen for the paper, error correction M.
+    const payload = enc.encode(`BIGGEST-PRINTER-TEST-${input.now.getTime()}`);
+    const len = payload.length + 3;
+    push(GS, 0x28, 0x6b, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00);
+    push(GS, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x43, input.width >= 32 ? 0x06 : 0x04);
+    push(GS, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x45, 0x31);
+    push(GS, 0x28, 0x6b, len & 0xff, (len >> 8) & 0xff, 0x31, 0x50, 0x30, ...Array.from(payload));
+    push(GS, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x51, 0x30);
+    push(...LEFT);
+    text("The QR decodes to BIGGEST-PRINTER-TEST-<timestamp>.");
+  }
+
+  if (input.sample === "barcode") {
+    // CODE128, height 80 dots, width 3, no HRI below (the digits are printed as
+    // text so a wrong symbology is visible as well as unscannable).
+    text("Scan this barcode with a USB scanner:");
+    push(...CENTER);
+    push(GS, 0x68, 0x50); // GS h n: bar height
+    push(GS, 0x77, 0x03); // GS w n: module width
+    const code = "BIGGEST-TEST-0123456789";
+    push(GS, 0x6b, 0x49, code.length, ...Array.from(enc.encode(code)));
+    push(...LEFT);
+    text(code);
+  }
+
+  if (input.sample === "arabic") {
+    // Deliberately a mixed line: the Arabic is right-to-left, but the digits and
+    // the total inside it are Latin. A printer whose font lacks the Latin block of
+    // the Arabic face prints zeros here and looks correct on a pure-Arabic line.
+    text("Arabic + Latin digits:");
+    text("اختبار الطابعة — 1500.00 جنيه");
+    text("الفاتورة ALX-TILL-1-000001");
+    text("If the line above reads correctly, code page 1256 works.");
+  }
+
+  push(LF, LF, LF, ...CUT);
+
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
+}
+
 export interface PrinterSettings {
   /** `EPSON`/`STAR`/… as the driver expects. */
   type: string;

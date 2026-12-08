@@ -1,15 +1,19 @@
-<!-- updated: 2026-12-05T09:30:00+02:00 -->
+<!-- updated: 2026-12-08T00:00:00+02:00 -->
 
 # GIT-LOG — `origin/main..develop` (newest first)
 
-`main` = `ededda4` (= tag **`v0.8.0`**, the Phase-8 release — merged this session).
-`develop` = `4b22989` (**63** commits). `release/v0.9.0` points at the same commit as
-`develop`.
+`main` = `f424c52` (= tag **`v0.9.0`**, the Phase-9 release, squash-merged).
+`develop` = `00168ee` (**71** commits ahead). `release/v0.10.0` = `a5b519e`, pushed
+and open as **Q12**.
 
 ```text
-4b22989 phase9(admin): dashboard on real report endpoints, plus the CI pnpm fix
-<ci>    ci: fix pnpm version mismatch (rely on packageManager field)
-<sync>  chore(release): sync develop with v0.8.0
+00168ee chore: bring the v0.10.0 version bump back to develop
+a5b519e chore(release): v0.10.0 — versions, changelog, PR notes and Q12
+81fc5da fix(db): role claims, pickup enum, seed uniqueness and shipped-cancel ledger
+89b934f feat(branch-agent): hardware diagnostics and the ETA stub
+993c68d feat(server-agent): backups, weekly Excel archive and local dashboard
+5cbcfd8 fix(ci): use local fonts via @fontsource to avoid network fetch
+04f60c2 chore(release): sync develop with v0.9.0
 b218431 phase8(docs): handoff, and the recorded hash
 b881bce phase8(docs): handoff refresh for the Branch Agent (STATE, TESTS, DECISIONS D-78..D-81)
 bb8a792 phase8(branch-agent): offline Electron till with a local SQLite and a sync engine

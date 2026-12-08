@@ -18,7 +18,8 @@ import {
 } from "../db/queries";
 import { createLocalSale, stockFor, markSalesSynced, type PaymentMethod } from "../main/sales";
 import { verifyPin } from "../main/pin";
-import { buildReceipt, money, type ReceiptInput, type PrinterAdapter } from "../main/printer";
+import { buildReceipt, buildPrintTest, money, type ReceiptInput, type PrinterAdapter } from "../main/printer";
+import { isEtaEnabled, setEtaEnabled } from "../main/eta";
 import { getSyncStatus, runSyncCycle, type HttpClient } from "../sync/engine";
 import { users } from "../db/schema";
 import { eq, and } from "drizzle-orm";
@@ -50,6 +51,10 @@ export interface LocalServerOptions {
   branchCode: string;
   /** Serves the built renderer from this directory in production. */
   rendererDir?: string;
+  /** The configured printer's interface, shown by the diagnostics screen. */
+  printerInterface?: string;
+  /** Characters per line, so a test page fits the roll the shop actually uses. */
+  printerWidth?: number;
 }
 
 /** A 401 the renderer turns into "sign in again", not a crash. */
@@ -373,6 +378,101 @@ export function createLocalApp(options: LocalServerOptions): Hono {
     return c.json({ stock: stockFor(sqlite, warehouseId, c.req.param("variantId")) });
   });
 
+  /* ───────────────────────────── hardware diagnostics (D-86) ─────────────── */
+  //
+  // The screens a technician opens on a till they are installing. Nothing here
+  // returns a row from the database except a product *name* (for the scanner
+  // check), and nothing here accepts SQL, a file path or a connection string — so
+  // the page cannot be used to read the branch's data.
+
+  /** Send one labelled sample to the printer. The sample is a closed set. */
+  app.post("/api/diagnostics/print", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      sample?: string;
+      interface?: string;
+    };
+    const samples = ["receipt", "qr", "barcode", "arabic"] as const;
+    const sample = samples.find((s) => s === body.sample);
+    if (!sample) {
+      return c.json(
+        { code: "UNKNOWN_SAMPLE", title: "Choose receipt, qr, barcode or arabic.", status: 400 },
+        400,
+      );
+    }
+
+    const buffer = buildPrintTest({
+      sample,
+      width: options.printerWidth ?? 48,
+      storeName: options.storeName,
+      branchCode: options.branchCode,
+      interfaceLabel: interfaceLabel(body.interface, options.printerInterface ?? "printer"),
+      now: new Date(),
+    });
+
+    try {
+      await printer.print(buffer);
+      return c.json({ ok: true, sample, bytes: buffer.length });
+    } catch (error) {
+      return c.json(
+        {
+          code: "PRINT_FAILED",
+          title: error instanceof Error ? error.message : "Printer unavailable.",
+          status: 503,
+        },
+        503,
+      );
+    }
+  });
+
+  /** What printer the till thinks it has, for the diagnostics screen's read-out. */
+  app.get("/api/diagnostics/printer", async (c) =>
+    c.json({
+      connected: await printer.isConnected().catch(() => false),
+      interface: options.printerInterface ?? null,
+      width: options.printerWidth ?? 48,
+    }),
+  );
+
+  /**
+   * The scanner check: does a scanned code resolve to a product in this branch?
+   *
+   * Same lookup as `/api/scan`, so the test exercises the real path rather than a
+   * second implementation of it. Only the name and size/colour come back — enough
+   * to say "you scanned the right thing", never the catalogue.
+   */
+  app.get("/api/diagnostics/scan", async (c) => {
+    const identity = await requireIdentity();
+    const warehouseId = await requireWarehouse(db, identity.branchId);
+    const code = (c.req.query("code") ?? "").trim();
+    if (!code) {
+      return c.json({ code: "EMPTY", title: "Scan a code first.", status: 400 }, 400);
+    }
+    const item = await findByCode(db, warehouseId, code);
+    if (!item) return c.json({ found: false, code }, 200);
+    return c.json({
+      found: true,
+      code,
+      product: {
+        nameEn: item.nameEn,
+        sizeName: item.sizeName,
+        colorName: item.colorName,
+        stock: item.stock,
+      },
+    });
+  });
+
+  /** The ETA toggle, read and written by the settings screen. */
+  app.get("/api/settings/eta", async (c) => c.json({ enabled: isEtaEnabled(sqlite) }));
+
+  app.post("/api/settings/eta", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { enabled?: unknown };
+    if (typeof body.enabled !== "boolean") {
+      return c.json({ code: "INVALID", title: "enabled must be true or false.", status: 400 }, 400);
+    }
+    setEtaEnabled(sqlite, body.enabled);
+    return c.json({ enabled: isEtaEnabled(sqlite) });
+  });
+
   /* ───────────────────────────── the renderer ───────────────────────────── */
   //
   // In production the window loads `http://127.0.0.1:4000/`, so this same server
@@ -451,6 +551,13 @@ function queueCustomerPush(
       }),
       new Date().toISOString(),
     );
+}
+
+/** `USB` / `Network` in, a readable label for the printed header out (never a path). */
+function interfaceLabel(kind: string | undefined, configured: string): string {
+  if (kind === "usb") return "USB";
+  if (kind === "network") return "Network";
+  return configured;
 }
 
 function testReceipt(options: LocalServerOptions): ReceiptInput {

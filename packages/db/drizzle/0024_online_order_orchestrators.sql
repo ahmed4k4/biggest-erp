@@ -526,19 +526,14 @@ BEGIN
     FROM online_order_reservations r
    WHERE r.order_id = p_order_id AND r.reserved_qty > 0;
 
-  -- A SHIPPED order means the goods physically left the building; cancelling it
-  -- records the return so the ledger still explains where the stock went.
-  IF v_order.state = 'SHIPPED' THEN
-    INSERT INTO inventory_movements (
-      company_id, warehouse_id, variant_id, qty, reason, source_entity, source_id,
-      client_uuid, occurred_at
-    )
-    SELECT v_company, r.warehouse_id, r.variant_id, r.reserved_qty,
-           'ORDER_RETURN'::inventory_movement_reason, 'online_order', p_order_id,
-           gen_random_uuid(), now()
-      FROM online_order_reservations r
-     WHERE r.order_id = p_order_id AND r.reserved_qty > 0;
-  END IF;
+  -- A SHIPPED order has not been *delivered* yet: the ledger only moves on delivery
+  -- (`fn_deliver_online_order`, `ORDER_DELIVERED`, negative), so cancelling one
+  -- changes no stock figure. This used to insert a POSITIVE `ORDER_RETURN` of
+  -- `reserved_qty` here, which — arriving on top of a never-delivered order — added
+  -- phantom stock. The reservation release above is the whole correction: the units
+  -- were never removed, so releasing the promise makes them available again. (A
+  -- DELIVERED order cannot reach here: it is refused above, and its goods come back
+  -- through the returns flow, which posts its own movement.)
 
   UPDATE online_orders
      SET state = 'CANCELLED',

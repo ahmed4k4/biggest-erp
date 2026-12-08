@@ -1,21 +1,20 @@
-<!-- updated: 2026-12-05T09:30:00+02:00 -->
+<!-- updated: 2026-12-08T00:00:00+02:00 -->
 
 # TESTS — last run of every gate
 
-## Final (Phase 9 complete)
+## Final (Phase 10 complete)
 
-| Gate        | Command                                   | Result                                     | Timestamp              |
-| ----------- | ----------------------------------------- | ------------------------------------------ | ---------------------- |
-| typecheck   | `pnpm typecheck`                          | ✅ **11/11**, 0 errors                     | 2026-12-05T08:50+02:00 |
-| lint        | `pnpm lint`                               | ✅ **11/11**, 0 warnings                   | 2026-12-05T08:51+02:00 |
-| build       | `pnpm build`                              | ✅ **4/4** (api via `wrangler --dry-run`)  | 2026-12-05T08:55+02:00 |
-| test:core   | `pnpm test:core`                          | ✅ 150 passed                              | 2026-12-05T08:57+02:00 |
-| test:db     | `pnpm test:db`                            | ✅ 118/118                                 | 2026-12-05T08:58+02:00 |
-| test:api    | `pnpm test:api`                           | ✅ **432 passed**, 30 files                | 2026-12-05T08:59+02:00 |
-| test:agent  | `pnpm --filter @biggest/branch-agent test`| ✅ 40 passed                               | 2026-12-05T09:00+02:00 |
-| test:admin  | `pnpm --filter @biggest/admin test`       | ✅ **11 passed**                           | 2026-12-05T09:02+02:00 |
-| e2e:admin   | `pnpm --filter @biggest/admin test:e2e`   | ✅ **12 passed**                           | 2026-12-05T09:20+02:00 |
-| e2e:store   | `pnpm --filter @biggest/store test:e2e`   | ✅ 6 passed, 1 skipped                     | 2026-12-04             |
+| Gate        | Command                                    | Result                                     | Timestamp              |
+| ----------- | ------------------------------------------ | ------------------------------------------ | ---------------------- |
+| typecheck   | `pnpm typecheck`                           | ✅ **13/13**, 0 errors                     | 2026-12-08             |
+| lint        | `pnpm lint`                                | ✅ **13/13**, 0 warnings                   | 2026-12-08             |
+| build       | `pnpm build`                               | ✅ **4/4** (admin, store, branch-agent, server-agent) | 2026-12-08 |
+| test:core   | `pnpm test:core`                           | ✅ 150 passed                              | 2026-12-08             |
+| test:db     | `pnpm test:db`                             | ✅ 89/89 (invariants 13 · rls 17 · transactions 59) | 2026-12-08  |
+| test:api    | `pnpm test:api`                            | ✅ **432 passed**, 30 files                | 2026-12-08             |
+| test:agent  | `pnpm --filter @biggest/server-agent test` | ✅ **16 passed**                           | 2026-12-08             |
+| test:till   | `pnpm --filter @biggest/branch-agent test` | ✅ **57 passed**                           | 2026-12-08             |
+| test:admin  | `pnpm --filter @biggest/admin test`        | ✅ **11 passed**                           | 2026-12-08             |
 
 ## Phase 9 — the new tests
 

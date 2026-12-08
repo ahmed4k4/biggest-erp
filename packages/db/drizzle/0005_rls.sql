@@ -65,7 +65,19 @@ $$;
 
 CREATE OR REPLACE FUNCTION current_role_code()
 RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, auth AS $$
-  SELECT current_app_metadata() ->> 'role';
+  -- Tokens carry `roles` as an ARRAY (`services/api/src/db/client.ts` — `Claims`).
+  -- This used to read a singular `role` key no token has, so `is_sys_admin()` and
+  -- `is_super_admin()` were always false and every RLS write policy that says
+  -- `is_owner() OR is_sys_admin()` refused a company-wide principal. It also has
+  -- to answer `''` for an empty array rather than `NULL`: `NOT is_device()` is the
+  -- first clause of `users_select`, and `NOT NULL` is NULL, which *filters* every
+  -- row (the identity stub used while refreshing a token carries `roles: []`).
+  -- `role` is kept as a fallback for any older claim that did carry it.
+  SELECT coalesce(
+    (SELECT jsonb_array_elements_text(current_app_metadata() -> 'roles') LIMIT 1),
+    current_app_metadata() ->> 'role',
+    ''
+  );
 $$;
 
 CREATE OR REPLACE FUNCTION is_owner()
@@ -80,7 +92,10 @@ $$;
 
 CREATE OR REPLACE FUNCTION is_sys_admin()
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, auth AS $$
-  SELECT current_role_code() IN ('SYS_ADMIN', 'SYS_SUPER_ADMIN');
+  SELECT coalesce(
+    (current_app_metadata() -> 'roles') ?| array['SYS_ADMIN', 'SYS_SUPER_ADMIN'],
+    current_role_code() IN ('SYS_ADMIN', 'SYS_SUPER_ADMIN')
+  );
 $$;
 
 CREATE OR REPLACE FUNCTION is_device()

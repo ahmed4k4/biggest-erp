@@ -49,3 +49,6 @@ apps/store/playwright-report/
 # Worker dev secrets (never commit real values; use .dev.vars.example)
 .dev.vars
 .wrangler/
+
+# Server Agent runtime data (backups, archive, logs, .env)
+apps/server-agent/data/

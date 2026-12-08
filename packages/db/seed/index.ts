@@ -592,24 +592,39 @@ async function seed(): Promise<void> {
     );
 
     /* 12. customers ------------------------------------------------------ */
+    // The `duplicate_of` mark travels with the INSERT. `customers_company_phone_uq`
+    // (0014) is a partial unique index checked on every statement, so a twin that is
+    // inserted first and marked by a later UPDATE collides with its canonical row.
+    // Canonicals are inserted first, then twins already exempt — which is the order
+    // that makes the seed run against 0014 at all.
     const customers = buildCustomers(rng, CUSTOMER_COUNT, false);
     const customerIds = new Map<number, string>();
+    for (const [i] of customers.entries()) customerIds.set(i, nextId("customer", i + 1));
+    const ordered = [
+      ...customers.filter((c) => c.duplicateOf === undefined),
+      ...customers.filter((c) => c.duplicateOf !== undefined),
+    ];
     await insertMany(
       "customers",
-      ["id", "company_id", "phone", "phone_raw", "full_name_ar", "full_name_en"],
-      customers.map((c, i) => {
-        const id = nextId("customer", i + 1);
-        customerIds.set(i, id);
-        return [id, companyId, normalisePhone(c.phoneRaw), c.phoneRaw, c.nameAr, c.nameEn];
-      }),
+      [
+        "id",
+        "company_id",
+        "phone",
+        "phone_raw",
+        "full_name_ar",
+        "full_name_en",
+        "duplicate_of",
+      ],
+      ordered.map((c) => [
+        customerIds.get(customers.indexOf(c)) ?? "",
+        companyId,
+        normalisePhone(c.phoneRaw),
+        c.phoneRaw,
+        c.nameAr,
+        c.nameEn,
+        c.duplicateOf !== undefined ? (customerIds.get(c.duplicateOf) ?? null) : null,
+      ]),
     );
-    for (const [i, c] of customers.entries()) {
-      if (c.duplicateOf === undefined) continue;
-      await q("UPDATE customers SET duplicate_of = $1 WHERE id = $2", [
-        customerIds.get(c.duplicateOf),
-        customerIds.get(i),
-      ]);
-    }
 
     await q("SELECT grant_app_role()");
     await q("COMMIT");

@@ -9,7 +9,42 @@
 
 ---
 
-## Q11 (BLOCKING — human action) — merge the `v0.9.0` release PR
+## Q12 (BLOCKING — human action) — merge the `v0.10.0` release PR
+
+**URL:**
+
+```
+https://github.com/ahmed4k4/biggest-erp/compare/main...release/v0.10.0
+```
+
+**Exact steps:**
+1. Open the URL and create the PR. Title:
+   `release: v0.10.0 — Phase 10 (Server Agent & Hardware)`. Body: `handoff/PR-v0.10.0.md`.
+2. Wait for CI green — `gates`, `smoke`, `security`.
+3. **Squash and merge** (ADR-002).
+4. Reply **"PR merged"**.
+
+**What happens next.** The next session tags `v0.10.0` on `main`, back-merges, and
+cuts `release/v0.11.0` (Phase 11: Final Polish & Production). `v0.10.0` is **not**
+tagged now — a tag must point at a commit that exists on `main`.
+
+**CI note.** This branch fixes the build crash that made the `v0.9.0` PR red: the
+`next/font/google` loader fetched from `fonts.gstatic.com` at build time and got
+`null` on the runner (D-87). Fonts are local files from `@fontsource/*` now, so a
+build needs no network.
+
+## Q11 (RESOLVED 2026-12-08) — merge the `v0.9.0` release PR
+
+> **RESOLVED 2026-12-08.** `origin/main` moved to `f424c52`
+> ("Release/v0.9.0 (#6)", a squash commit). `v0.9.0` was tagged on `main` and
+> pushed; `develop` already contained the squash, so no separate back-merge was
+> needed; `release/v0.9.0` was deleted on the remote. Kept below for the record.
+>
+> **The PR was red for two reasons worth remembering.** The `gates` job failed on
+> `@biggest/server-agent` — a placeholder package with no build script and no entry
+> point, so `turbo run build` had nothing to run. Behind it sat the font crash: the
+> google loader fetched from `fonts.gstatic.com` at build time and got `null` on the
+> runner. Both are fixed in this session (D-85, D-87).
 
 **URL:**
 

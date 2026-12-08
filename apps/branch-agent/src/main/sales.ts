@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { LocalDb, LocalSqlite } from "../db/migrate";
 import { variants, deviceState } from "../db/schema";
+import { sendInvoiceToETA, type EtaStatus } from "./eta";
 
 /**
  * A sale, recorded locally and queued for the server (D-78).
@@ -64,6 +65,11 @@ export interface CreateSaleInput {
   cashReceived?: number;
   /** When the till says it happened; defaults to now. */
   happenedAtDevice?: string;
+  /**
+   * The ETA hand-off, injected (D-86). Defaults to the real stub; a test passes a
+   * recorder so no case prints the tax document into the test output.
+   */
+  etaSender?: (sqlite: LocalSqlite, sale: Parameters<typeof sendInvoiceToETA>[1]) => EtaStatus | null;
 }
 
 export interface SaleResult {
@@ -73,6 +79,8 @@ export interface SaleResult {
   total: number;
   changeDue: number;
   clientUuid: string;
+  /** `null` = ETA disabled, `STUBBED` = logged, `FAILED` = the stub errored. */
+  etaStatus: EtaStatus | null;
 }
 
 export class SaleError extends Error {
@@ -182,7 +190,9 @@ export function createLocalSale(
       const discount = line.lineDiscount ?? 0;
       const lineTotal = line.qty * line.unitPrice - discount;
       subtotal += lineTotal;
-      return { ...line, lineDiscount: discount, lineTotal };
+      // `sku` is carried so the ETA document (D-86) can name the item without a
+      // second catalogue read inside the transaction.
+      return { ...line, sku: v.sku, lineDiscount: discount, lineTotal };
     });
 
     const saleDiscount = input.saleDiscount ?? 0;
@@ -299,7 +309,29 @@ export function createLocalSale(
         now,
       );
 
-    return { saleId, invoiceNumber, subtotal, total, changeDue, clientUuid };
+    // 6b. The ETA stub (D-86), inside the same transaction so `sales.eta_status`
+    //     and the sale commit together. It never throws: with the toggle off it is
+    //     a no-op, and a tax-rail problem must not void a paid sale.
+    //     Injected for tests so no case prints the document into the test log.
+    const eta = (input.etaSender ?? sendInvoiceToETA)(sqlite, {
+      id: saleId,
+      invoiceNumber,
+      total,
+      tax,
+      discount: saleDiscount,
+      happenedAt,
+      paymentMethod: input.paymentMethod,
+      customerName: input.customerId ?? null,
+      lines: priced.map((line) => ({
+        sku: line.sku,
+        description: line.sku,
+        qty: line.qty,
+        unitPrice: line.unitPrice,
+        lineTotal: line.lineTotal,
+      })),
+    });
+
+    return { saleId, invoiceNumber, subtotal, total, changeDue, clientUuid, etaStatus: eta };
   });
 
   return run();

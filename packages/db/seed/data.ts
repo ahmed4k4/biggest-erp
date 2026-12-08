@@ -369,25 +369,38 @@ export function buildCustomers(rng: Rng, count: number, secondTenant: boolean): 
 
   if (!secondTenant) {
     // Three duplicate-phone-in-a-different-format cases (Phase-2 §5.G).
-    for (const baseIndex of [3, 17, 41]) {
-      const base = out[baseIndex % out.length];
+    //
+    // One twin per base: the `customers_company_phone_uq` partial index (0014) exempts
+    // a row only while `duplicate_of` is set and checks per statement, so two twins
+    // of the same base collide with each other (found by a fresh seed against 0014).
+    // Each base also carries a different alternate format, so between them the three
+    // twins still cover the international (`0020…`) and the spaced local form.
+    const bases: { index: number; form: "international" | "spaced" }[] = [];
+    for (const [n, baseIndex] of [3, 17, 41].entries()) {
+      let index = baseIndex % out.length;
+      let guard = 0;
+      // Never point at a row that is itself a twin, and never reuse a base.
+      while (bases.some((b) => b.index === index) && guard < out.length) {
+        index = (index + 1) % out.length;
+        guard += 1;
+      }
+      if (bases.some((b) => b.index === index)) continue;
+      bases.push({ index, form: n === 1 ? "spaced" : "international" });
+    }
+
+    for (const { index, form } of bases) {
+      const base = out[index];
       if (!base) continue;
       const local = "0" + base.phone.slice(3); // +201012345678 → 01012345678
-      const withSpaces = local.replace(/(\d{3})(\d{3})(\d{4})/, "$1 $2 $3");
-
       out.push({
         phone: base.phone,
-        phoneRaw: base.phone.replace("+20", "0020"), // international prefix form
+        phoneRaw:
+          form === "international"
+            ? base.phone.replace("+20", "0020") // 00201012345678
+            : local.replace(/(\d{3})(\d{3})(\d{4})/, "$1 $2 $3"), // 010 1234 5678
         nameAr: base.nameAr,
         nameEn: base.nameEn,
-        duplicateOf: baseIndex,
-      });
-      out.push({
-        phone: base.phone,
-        phoneRaw: withSpaces, // spaced local form
-        nameAr: base.nameAr,
-        nameEn: base.nameEn,
-        duplicateOf: baseIndex,
+        duplicateOf: index,
       });
     }
   }

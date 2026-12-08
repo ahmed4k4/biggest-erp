@@ -65,9 +65,12 @@ CREATE INDEX IF NOT EXISTS online_orders_pickup_idx
   ON online_orders (pickup_branch_id) WHERE fulfillment_type = 'PICKUP';
 
 -- The new terminal state. `ALTER TYPE ... ADD VALUE` cannot run inside a
--- transaction block on older PostgreSQL, so this file is applied statement by
--- statement by the runner (outside a single BEGIN).
--- (applied separately; the runner commits enum values before the rest of the file)
+-- transaction block on older PostgreSQL, so the value is added by the NEXT
+-- migration file (0030_online_order_pickup_state.sql), which the runner commits
+-- before this file runs. It was missing entirely at one point, which left
+-- `online_order_state` without `PICKED_UP` while `trg_online_order_state_guard`
+-- and `fn_pickup_online_order` below both name it — so the guard failed to
+-- *parse* on every UPDATE of `online_orders`, not only on a pickup.
 -- ---------------------------------------------------------------------
 -- 2. The state machine
 -- ---------------------------------------------------------------------

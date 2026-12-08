@@ -616,7 +616,7 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'ROLLBACK_ASSERTION_18' THEN RAISE; END IF;
 END $$;
 
-\echo '--- 19. cancelling a SHIPPED order records ORDER_RETURN ---'
+\echo '--- 19. cancelling a SHIPPED order writes no movement (nothing was taken) ---'
 DO $$
 DECLARE
   v_company uuid := (SELECT id FROM companies WHERE slug = 'biggest');
@@ -624,7 +624,6 @@ DECLARE
   v_variant uuid;
   v_wh      uuid;
   v_order   uuid;
-  v_reason  text;
   v_actor   uuid := (SELECT id FROM users WHERE company_id = v_company AND is_owner LIMIT 1);
 BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object(
@@ -656,12 +655,19 @@ BEGIN
   PERFORM public.fn_ship_online_order(v_order, 'ASSERT');
   PERFORM public.fn_cancel_online_order(v_order, 'returned by courier');
 
-  SELECT m.reason::text INTO v_reason FROM inventory_movements m
-   WHERE m.source_entity = 'online_order' AND m.source_id = v_order LIMIT 1;
-  IF v_reason IS DISTINCT FROM 'ORDER_RETURN' THEN
-    RAISE EXCEPTION 'ASSERT 19 FAILED: reason % (expected ORDER_RETURN)', coalesce(v_reason, 'none');
+  -- 0024's contract: "a reservation is a promise; a movement is a fact", and the
+  -- promise becomes a fact only at DELIVERED. Shipping deliberately posts nothing,
+  -- so a SHIPPED order has *no* ledger row and cancelling it must add none — the
+  -- reservation release is what makes the units available again. This assertion
+  -- used to require a positive ORDER_RETURN here, which was the defect: it added
+  -- stock to an order whose stock had never been taken.
+  IF EXISTS (
+    SELECT 1 FROM inventory_movements m
+     WHERE m.source_entity = 'online_order' AND m.source_id = v_order
+  ) THEN
+    RAISE EXCEPTION 'ASSERT 19 FAILED: cancelling a SHIPPED order wrote a ledger row';
   END IF;
-  RAISE NOTICE 'ASSERT 19 PASS: cancelling a SHIPPED order wrote ORDER_RETURN';
+  RAISE NOTICE 'ASSERT 19 PASS: cancelling a SHIPPED order wrote no movement (nothing was taken)';
   RAISE EXCEPTION 'ROLLBACK_ASSERTION_19';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'ROLLBACK_ASSERTION_19' THEN RAISE; END IF;

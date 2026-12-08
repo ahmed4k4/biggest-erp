@@ -330,7 +330,7 @@ describe("online orders — staff lifecycle", () => {
     expect(res.status).toBe(200);
   });
 
-  it("cancels a SHIPPED order and records an ORDER_RETURN movement", async () => {
+  it("cancels a SHIPPED order without touching the ledger", async () => {
     await stock(3);
     const id = await orderIdOf(await staffOrder({ token: await tokenFor("BRANCH_MANAGER") }));
     const token = await tokenFor("BRANCH_MANAGER");
@@ -343,10 +343,13 @@ describe("online orders — staff lifecycle", () => {
     });
     expect(res.status).toBe(200);
 
-    const rows = await ledgerRows(id);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.reason).toBe("ORDER_RETURN");
-    expect(rows[0]!.qty).toBe(1);
+    // 0024's contract: "a reservation is a promise; a movement is a fact", and the
+    // promise becomes a fact only at DELIVERED. A SHIPPED order has moved nothing in
+    // the ledger (shipping deliberately does not post stock), so cancelling it must
+    // post nothing either — releasing the reservation is what makes the units
+    // available again. This case used to expect a positive ORDER_RETURN here, which
+    // was the bug: it added stock to an order whose stock was never taken.
+    expect(await ledgerRows(id)).toHaveLength(0);
   });
 
   it("refuses to cancel a DELIVERED order", async () => {

@@ -127,3 +127,16 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.fn_cashbox_report(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.fn_cashbox_report(uuid) TO authenticated;
+
+-- =============================================================================
+-- The online-order pickup terminal state (used by 0029).
+--
+-- `ALTER TYPE … ADD VALUE` is its own transaction in this file's runner, and it
+-- must be committed before any *statement* names the label. 0029's
+-- `trg_online_order_state_guard` and `fn_pickup_online_order` both name
+-- `PICKED_UP`, so the value has to exist by the time they are created — placing
+-- it here (the migration before 0029) is what makes that true. It was missing
+-- entirely, which made the guard fail to parse on every UPDATE of
+-- `online_orders`, not only on a pickup.
+-- =============================================================================
+ALTER TYPE online_order_state ADD VALUE IF NOT EXISTS 'PICKED_UP';

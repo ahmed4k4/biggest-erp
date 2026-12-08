@@ -1,6 +1,6 @@
 {
   "name": "biggest-erp",
-  "version": "0.10.0",
+  "version": "1.0.0",
   "private": true,
   "description": "BIGGEST — multi-branch retail ERP for a men's fashion brand. Monorepo: admin, store, branch-agent, api worker.",
   "packageManager": "pnpm@10.20.0",
@@ -25,6 +25,7 @@
     "test:core": "pnpm --filter @biggest/core test",
     "test:db": "node packages/db/scripts/test-db.mjs",
     "test:api": "pnpm --filter @biggest/api test",
+    "test:e2e": "pnpm --filter @biggest/api exec tsx ../../scripts/e2e-full-loop.mjs",
     "test:agent": "pnpm --filter @biggest/branch-agent test",
     "test:api:coverage": "pnpm --filter @biggest/api test:coverage",
     "test": "pnpm run test:core && pnpm run test:db",
@@ -48,5 +49,14 @@
     "typescript": "5.9.3",
     "typescript-eslint": "8.46.4",
     "yaml": "2.6.1"
+  },
+  "pnpm": {
+    "overrides": {
+      "hono": "4.12.25",
+      "cross-spawn": "7.1.1",
+      "postcss": "8.5.18",
+      "unzipper": "0.12.4",
+      "drizzle-orm": "0.45.4"
+    }
   }
 }

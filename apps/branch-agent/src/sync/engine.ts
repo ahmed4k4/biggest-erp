@@ -88,27 +88,44 @@ export interface SyncStatus {
 }
 
 /** `fetch` as an `HttpClient`, with the device token and the JSON content type. */
-export function createHttpClient(config: SyncConfig): HttpClient {
+export function createHttpClient(config: SyncConfig, fetchImpl = fetch): HttpClient {
   const base = config.apiBase.replace(/\/$/, "");
   const headers = {
     "Content-Type": "application/json",
     Accept: "application/json",
     Authorization: `Bearer ${config.token}`,
   };
+  let counter = 0;
   return {
     async get(path) {
-      const res = await fetch(`${base}${path}`, { headers });
+      const res = await fetchImpl(`${base}${path}`, { headers });
       return { status: res.status, body: await res.json().catch(() => ({})) };
     },
     async post(path, body) {
-      const res = await fetch(`${base}${path}`, {
+      // **Every non-GET needs `X-Idempotency-Key` (D-53), and this client used not to
+      // send one** — so the API refused every push with 400 IDEMPOTENCY_KEY_REQUIRED and
+      // no sale could ever sync. The unit tests missed it because they inject a fake
+      // HttpClient; the Phase-11 full-loop E2E drives this real one against a real server.
+      //
+      // A fresh key per request is *deliberately* not the idempotency of the sync
+      // protocol: that is `client_uuid`, which the server dedupes on, so a retried entry
+      // is already APPLIED. This key only lets the transport be retried safely.
+      counter += 1;
+      const res = await fetchImpl(`${base}${path}`, {
         method: "POST",
-        headers,
+        headers: { ...headers, "X-Idempotency-Key": `sync-${Date.now()}-${counter}-${randomKey()}` },
         body: JSON.stringify(body),
       });
       return { status: res.status, body: await res.json().catch(() => ({})) };
     },
   };
+}
+
+/** A short random suffix so two tills pushing in the same millisecond cannot collide. */
+function randomKey(): string {
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /* ─────────────────────────────── push ───────────────────────────────────── */

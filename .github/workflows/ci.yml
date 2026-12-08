@@ -78,6 +78,11 @@ jobs:
       - name: Core tests
         run: pnpm test:core
 
+      - name: Seed (deterministic smoke of the seed path)
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/biggest_test
+        run: pnpm db:seed
+
       - name: Migrate + database tests
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/biggest_test
@@ -87,12 +92,13 @@ jobs:
           # local-development convenience (packages/db/scripts/test-db.mjs). In CI
           # there is no container to exec into, so TEST_DB_HOST points the runner
           # straight at the service container.
+          #
+          # **Seed first.** The suites assert against seeded data — `invariants` needs a
+          # current code template, `rls` needs two tenants and devices, `api_rls` needs a
+          # branch with a warehouse. This step used to run *before* the seed, so on a
+          # fresh CI database every suite failed its first precondition; locally the
+          # developer's database was already seeded, which is why it was never noticed.
           TEST_DB_HOST=localhost TEST_DB_PORT=5432 TEST_DB_NAME=biggest_test TEST_DB_PASSWORD=postgres pnpm test:db
-
-      - name: Seed (deterministic smoke of the seed path)
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/biggest_test
-        run: pnpm db:seed
 
       - name: API tests
         env:

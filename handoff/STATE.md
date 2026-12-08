@@ -27,7 +27,7 @@
 | `pnpm lint`                                | **13/13**, 0 warnings ✅                                   |
 | `pnpm build`                               | **4/4** — admin, store, branch-agent, server-agent ✅      |
 | `pnpm test:core`                           | 150 passed ✅                                              |
-| `pnpm test:db`                             | **116/116** ✅ (invariants 13 · rls 17 · transactions 59 · api_rls 27) |
+| `pnpm test:db`                             | **118/118** ✅ (invariants 13 · rls 17 · transactions 59 · api_rls 27) |
 | `pnpm test:api`                            | **432 passed**, 30 files ✅                                |
 | `pnpm test:e2e`                            | **33 assertions, PASS** (~7 s) ✅                          |
 | `pnpm --filter @biggest/server-agent test` | **16 passed** ✅                                           |

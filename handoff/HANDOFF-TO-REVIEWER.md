@@ -1,102 +1,120 @@
 <!-- updated: 2026-12-08T00:00:00+02:00 -->
 
-# HANDOFF TO REVIEWER â€” Phase 10
+# HANDOFF TO REVIEWER — v1.0.0 (final)
 
-**Status: Phase 10 (Server Agent & Hardware) is complete on `develop` and
-`release/v0.10.0`. `v0.9.0` was released (`main` = `f424c52`). The Phase-10 release PR
-awaits a human squash-merge â€” QUESTIONS Q12.**
+**Status: Phase 11 is complete on `develop` and on `release/v1.0.0`.**
+`v0.10.0` was released (`main` = `f4b81a5`). The final release PR awaits a human
+squash-merge — **QUESTIONS Q13**. No new business logic was added in this phase.
 
 ---
 
-## PHASE 10 â€” the Head Office service and the hardware screens
+## 1. State
 
-### 1. State
+| Field             | Value                                                                          |
+| ----------------- | ------------------------------------------------------------------------------ |
+| phase             | 11 — final polish, E2E, documentation, production: **COMPLETE**                |
+| branch            | `develop` (tip of `origin/main..develop`) · `main` = `f4b81a5` = **`v0.10.0`** |
+| release branch    | `release/v1.0.0` = `bf5add0`, pushed; all 13 packages at `1.0.0`               |
+| last completed    | E — handoff refresh + final zips                                               |
+| next item         | the owner's deployment — `docs/DEPLOYMENT.md`                                  |
+| blocked_by        | nothing on the code path; the `v1.0.0` merge is a human click                  |
+| safe_to_resume_at | `docs/DEPLOYMENT.md`; migrations end at **`0037`**                             |
 
-| Field             | Value                                                               |
-| ----------------- | ------------------------------------------------------------------- |
-| phase             | 10 â€” server agent & hardware: **COMPLETE**                          |
-| branch            | `develop` `00168ee` آ· `main` = `f424c52` = tag **`v0.9.0`**         |
-| release branch    | `release/v0.10.0` = `a5b519e`, pushed; all 13 packages at `0.10.0`   |
-| last completed    | D â€” handoff refresh + zips                                          |
-| next item         | Prompt #14 â€” Phase 11 (Final Polish & Production)                   |
-| blocked_by        | nothing on the code path; the `v0.10.0` merge awaits a human        |
-| safe_to_resume_at | `apps/server-agent/`; migrations end at **`0036`**                  |
+**Verified:** typecheck **13/13** · lint **13/13** · build **4/4** · test:core 150 ·
+test:db **116/116** · test:api **432** · test:e2e **33 assertions** · server-agent **16** ·
+branch-agent **57** · `audit --prod` **0 critical / 0 high**.
 
-**Verified:** typecheck **13/13** آ· lint **13/13** آ· build **4/4** آ· test:core 150 آ·
- test:db **89/89** آ· test:api **432** آ· **server-agent 16** آ· **branch-agent 57** آ·
- admin 11.
+---
 
-### 1a. Read this first
+## 2. Read these first
 
-Three things changed behaviour rather than only adding code, and a reviewer should
-look at them before anything else:
+Three things a reviewer should look at before the diff, in this order:
 
-1. **`current_role_code()` was wrong** (fixed). It read a singular `role` claim no token
-   carries, so `is_sys_admin()` was always false. Any policy written
-   `is_owner() OR is_sys_admin()` refused a company-wide principal; the API suite caught
-   it once the role fix landed. It also answered `NULL` for an empty `roles` array, and
-   `NOT NULL` inside `users_select` filters the row â€” which broke the user reload during
-   token refresh.
-2. **`fn_cancel_online_order` invented stock** (fixed). It posted a **positive**
-   `ORDER_RETURN` for a SHIPPED order, but shipping deliberately never takes stock out â€”
-   only delivery does. Cancelling an in-flight order now posts nothing. Two assertions
-   that encoded the old behaviour were rewritten to assert the invariant.
-3. **`0029` named an enum label it never added** (fixed). `PICKED_UP` was referenced by
-   `trg_online_order_state_guard`, so the trigger failed to **parse** on every update of
-   `online_orders` â€” not only on a pickup. The value is added one migration earlier.
+### 2.1 The two defects that made the system not work
 
-A Node service for the Head Office PC (`apps/server-agent`) that does the three things a
-Worker cannot, plus a diagnostics mode on the till.
+Both were invisible to the tests of the package that contained them, and both break the
+system _between_ packages. That is the whole reason Phase 11 exists.
 
-| Piece          | Where                                | What it does                                                       |
-| -------------- | ------------------------------------ | ------------------------------------------------------------------ |
-| Backups        | `server-agent/src/backup.ts`         | `pg_dump -Fc` nightly → `daily` 7 / `weekly` 4 / `monthly` 12       |
-| Retention      | `server-agent/src/backup.ts`         | pure `planRotation`; **never rotates on failure**                  |
-| Excel archive  | `server-agent/src/excel.ts`          | streaming `.xlsx`, `archive/YYYY/YYYY-MM/week-WW/`                 |
-| Row sources    | `server-agent/src/reports.ts`        | paged cursor, parameterised; stock as at the window's end           |
-| Scheduler      | `server-agent/src/scheduler.ts`      | two cron jobs, injected; a failure does not stop the clock          |
-| Dashboard      | `server-agent/src/dashboard.ts`      | `127.0.0.1:4001`; last run, disk, pools, two connection lights       |
-| Printer test   | `branch-agent/.../PrinterDiagnostics.tsx` | one proof per capability: receipt / QR / barcode / Arabic      |
-| Scanner test   | `branch-agent/.../ScannerDiagnostics.tsx` | keystroke log; "no Enter suffix" ≠ "not found"                   |
-| ETA stub       | `branch-agent/src/main/eta.ts`       | maps the document, **logs it, sends nothing**                      |
-| SQLite v2      | `branch-agent/src/db/migrate.ts`     | `sales.eta_status`, `device_state.eta_enabled`                      |
+1. **A new product could never reach a till** — `0037_catalog_change_feed.sql`.
+   The change feed carried only the seventeen transactional tables. A transfer's _stock_
+   synced and the catalogue did not, so the till refused the sale with "not in the local
+   catalogue". The five catalogue tables now emit change-log rows (company-wide scope).
+2. **No sale could ever sync** — `apps/branch-agent/src/sync/engine.ts`.
+   `createHttpClient` never sent `X-Idempotency-Key`, which every non-GET requires (D-53),
+   so **every** push was refused with `400 IDEMPOTENCY_KEY_REQUIRED`. The sync unit tests
+   inject a fake `HttpClient`, which is exactly why this survived eight phases. This is the
+   most consequential defect in the project: the offline-first promise did not hold.
 
-### 3. Fixed this session
+### 2.2 `api_rls` had never executed
 
-| Symptom                                                | Cause                                                                | Now                                                |
-| ------------------------------------------------------ | -------------------------------------------------------------------- | --------------------------------------------------- |
-| CI red on `@biggest/server-agent`                      | placeholder package: no build script, no entry point                  | a real service with an esbuild bundle               |
-| `Cannot read properties of null (reading '1')` in the font loader | `next/font/google` fetch returned `null` on the runner    | `next/font/local` over `@fontsource/*` (D-87)        |
-| `is_sys_admin()` always false                          | `current_role_code()` read a `role` key no token has                  | reads the `roles` array, `''` when empty             |
-| refresh could not reload the user                      | `NOT NULL` inside `users_select` filtered the row                     | `current_role_code()` returns `''`, not `NULL`       |
-| every `online_orders` update failed                    | `0029` named `PICKED_UP` without adding it to the enum                | added in `0028`, one file before the guard           |
-| seed failed on `customers_company_phone_uq`            | twin inserted before `duplicate_of` was set                           | the mark travels with the insert                     |
-| cancelling a SHIPPED order added stock                 | a positive `ORDER_RETURN` for stock shipping never took               | posts nothing; the promise was never a fact          |
+`.github/workflows/ci.yml` ran `test:db` **before** `db:seed`. The SQL suites assert
+against seeded data, so on a fresh CI database they died at their first fixture — and
+because they run with `ON_ERROR_STOP`, the failure looked like an environment problem.
+The step order is corrected and the suite now creates the fixtures it needs. Once it
+could run, its 27 assertions found a fourth defect: `fn_record_attendance` treated a valid
+head-office device (`branch_id` NULL by design) as `SCOPE_VIOLATION`.
 
-The last two are behaviour changes: two assertions that encoded the old behaviour were
-rewritten to assert the invariant, and the reviewer should read `git show 81fc5da`.
+### 2.3 The E2E asserts on the database, not on responses
 
-### 4. Security review (Phase 10)
+`scripts/e2e-full-loop.mjs` (33 assertions). A `201` is a claim; the row is the fact. It
+creates `biggest_e2e`, drops it at the end, and never touches a development database.
 
-| Check                                                        | Result                                                                                                                                       |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A. Server Agent: local only, no hardcoded secrets**        | **Clean.** Listens on `127.0.0.1` only. `DATABASE_URL` and `PG_DUMP_PATH` come from the environment and have **no default** — the service refuses to start without a connection string rather than guessing. No secret is compiled into `dist/`. |
-| **B. Hardware screens expose no raw SQL or tokens**          | **Clean.** The diagnostics routes take a closed sample set (`receipt`/`qr`/`barcode`/`arabic`), a USB/Network label, a scan code and a boolean toggle. No route accepts SQL, a file path, a hostname or a connection string, and the scanner answer carries a product *name* and stock figure, never a row. |
-| **C. ETA stub sends nothing to the internet**                | **Confirmed.** `eta.ts` contains no endpoint, no `fetch`, no token and no certificate. `deliver()` logs the document and returns; the toggle is off by default. A test asserts `console.log` is not called at all when the toggle is off. |
-| D. Can the dashboard be reached from the shop's wifi?        | **No.** Bound to `127.0.0.1` explicitly (`hostname` is passed, not defaulted).                                                               |
-| E. Can a failed backup destroy yesterday's good dump?         | **No.** Dumps are written to `.partial`, renamed only on a successful non-zero-length exit, and rotation runs only after a success.          |
-| F. Does a tax-rail failure void a paid sale?                  | **No.** `sendInvoiceToETA` answers (`null`/`STUBBED`/`FAILED`), never throws; the status is written inside the sale's own transaction.        |
+---
 
-### 5. What is deliberately NOT here (Phase 11)
+## 3. What this phase added
 
-- **The real ETA submission** — needs a client id/secret, a signing certificate and a
-  sandbox round. Phase 11 replaces one function body (`deliver`).
-- **A Windows Service installer** — the README documents NSSM/`sc.exe`; the code provides
-  what a wrapper cannot: clean shutdown on `SIGINT`/`SIGTERM`.
-- **Adobe/PDF receipts, label printing from the Server Agent** — the print bridge is still
-  the till's.
+| Piece            | Where                                              | Why                                                                           |
+| ---------------- | -------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Full-loop E2E    | `scripts/e2e-full-loop.mjs`, `pnpm test:e2e`       | the only test that proves the four products are one system                    |
+| Catalogue feed   | `packages/db/drizzle/0037_catalog_change_feed.sql` | defect 2.1.1                                                                  |
+| Push idempotency | `apps/branch-agent/src/sync/engine.ts`             | defect 2.1.2                                                                  |
+| Attendance scope | `0030_attendance_security.sql`                     | branchless devices                                                            |
+| CI order         | `.github/workflows/ci.yml`                         | `db:seed` before `test:db`                                                    |
+| README           | `README.md`                                        | was frozen at Phase 6 (called the API, db, sync and both agents placeholders) |
+| Deployment       | `docs/DEPLOYMENT.md`                               | Supabase · Cloudflare · both agents · restore drill                           |
+| User manual      | `docs/USER_MANUAL.md`                              | Arabic, for the owner and the cashier                                         |
+| Dev database     | `docker-compose.yml`                               | the quick start named a container that did not exist                          |
+| Dependencies     | `package.json`                                     | production tree: 0 critical, 0 high                                           |
 
-### 6. Resume point
+---
 
-`develop` `00168ee`; `release/v0.10.0` `a5b519e` open as **Q12**. After the squash-merge:
-tag `v0.10.0` on `main`, back-merge, cut `release/v0.11.0`, then prompt #14.
+## 4. Security review (final)
+
+| Check                       | Result                                                                                                                                                                                                                                                                 |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A. No committed secrets** | **Clean.** Every `DATABASE_URL` / `JWT_SECRET` hit is a reference, a placeholder, or the CI throwaway (`postgres:postgres@localhost`). No JWT, service-role key or `sk-…` key in the tree. CI runs its own scan.                                                       |
+| **B. `.gitignore`**         | `.env`, `.dev.vars`, `dist/`, `coverage/`, `.next/`, now also **`*.dump`**, **`*.xlsx`**, `*.csv` and the agent's `backups/`, `archive/`, `logs/`. A dump is the whole database in one file.                                                                           |
+| **C. `pnpm audit --prod`**  | **0 critical, 0 high.** `hono` 4.10.8 → 4.12.25 (4 advisories, the request path), `zod` → 4.6.6 (432 API tests pass on v4), `cross-spawn` → 7.1.1 (critical, Windows — the till runs on Windows), `postcss`, `unzipper`, `playwright`.                                 |
+| **D. Dev-only advisories**  | **36 high / 5 critical remain**, all in `vitest`, `faker`, image tooling and `wrangler`. None is loaded by the Worker or either agent. Named here rather than rounded to zero; they cannot be fixed without a major toolchain bump, which is a separate piece of work. |
+| **E. RLS boundary**         | `docs/DEPLOYMENT.md` § 1.4 and § 2.4 make connecting as a **non-superuser** an explicit, verifiable step (`select current_setting('is_superuser')`), with a `curl` check that an unauthenticated read is `401`.                                                        |
+| **F. ETA stub**             | Still sends nothing: no endpoint, no token, no certificate; toggle off by default.                                                                                                                                                                                     |
+
+---
+
+## 5. Honest limitations (do not describe these as done)
+
+- **Nothing has been deployed.** `docs/DEPLOYMENT.md` is written against the real
+  `wrangler.toml` and a real migration run, but has **not** been executed against a real
+  Cloudflare or Supabase account. Treat the account steps as reviewed-but-unproven.
+- **The ETA integration is a stub.** It maps and logs; it does not submit.
+- **The admin console has no create endpoints** for products (a decision, not a gap).
+- **The Server Agent installer is documented, not shipped** (NSSM/`sc.exe`).
+- **Dev-dependency vulnerabilities** remain (see § 4 D).
+
+---
+
+## 6. Decision record
+
+- **D-88** — end-to-end verification is one executable script that drives every product
+  and asserts on the database (see § 2.3), run before every release.
+- **D-89** — documentation is part of the deliverable, and every command it names is
+  executed before it is written down.
+
+---
+
+## 7. Resume point
+
+`release/v1.0.0` = `bf5add0`, open as **Q13**. After the squash-merge: tag `v1.0.0` on
+`main`, back-merge into `develop`, delete `release/v1.0.0`. Then the owner's deployment:
+`docs/DEPLOYMENT.md` § 1–3, change the demo PIN, install one till, sell offline once, and
+**restore one backup**.

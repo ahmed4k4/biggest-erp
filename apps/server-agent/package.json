@@ -1,6 +1,6 @@
 {
   "name": "@biggest/server-agent",
-  "version": "0.10.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Head-office background service: daily backups, the weekly Excel archive, and a small local dashboard.",
   "type": "module",

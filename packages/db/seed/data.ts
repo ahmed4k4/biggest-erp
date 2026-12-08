@@ -96,7 +96,13 @@ export const SETTINGS = [
   { key: "attendance.points_in_late", level: "OWNER_ONLY", type: "integer", value: -2 },
   { key: "attendance.points_in_on_time", level: "OWNER_ONLY", type: "integer", value: 1 },
   { key: "attendance.points_out_early", level: "OWNER_ONLY", type: "integer", value: -2 },
-  { key: "cashbox.close_requires_zero_diff", level: "NEEDS_GRANT", type: "boolean", value: false },
+  // Default **true** — see `0022_cashbox_orchestrator.sql`, which makes the Phase-3
+  // rule ("a close with a non-zero difference is refused") a policy and states the
+  // default is `true` so every existing tenant keeps that behaviour. The seed said
+  // `false`, so a from-scratch database accepted every discrepancy and
+  // `tests/api/cashbox-close.test.ts` failed on its first run against a fresh seed
+  // (it passed on the second only because the test appends a `true` while cleaning up).
+  { key: "cashbox.close_requires_zero_diff", level: "NEEDS_GRANT", type: "boolean", value: true },
 ] as const;
 
 /* ──────────────────────────────── templates ─────────────────────────────── */

@@ -2,11 +2,18 @@
 
 # GIT-LOG — `origin/main..develop` (newest first)
 
-`main` = `f424c52` (= tag **`v0.9.0`**, the Phase-9 release, squash-merged).
-`develop` = `00168ee` (**71** commits ahead). `release/v0.10.0` = `a5b519e`, pushed
-and open as **Q12**.
+`main` = `f4b81a5` (= tag **`v0.10.0`**, the Phase-10 release, squash-merged).
+`develop` = the tip of this list (**78** commits ahead). `release/v1.0.0` = `bf5add0`,
+open as **Q13**.
 
 ```text
+<handoff> docs(handoff): v1.0.0 release notes, PR body, D-88/D-89, Q13, refreshed state
+<deps>    chore(deps): 0 critical and 0 high in the production tree
+<docs>    docs: README, deployment guide and the Arabic user manual
+<e2e>     test(e2e): one script that drives every product, and the two fixes it found
+<sync>    fix(sync): a new product now reaches a till, and a sale can now be pushed
+<release> chore(release): v1.0.0 — versions, changelog, PR notes and Q13
+24de532 docs(handoff): refresh STATE, GIT-LOG, TESTS, DECISIONS (D-85..D-87), reviewer notes
 00168ee chore: bring the v0.10.0 version bump back to develop
 a5b519e chore(release): v0.10.0 — versions, changelog, PR notes and Q12
 81fc5da fix(db): role claims, pickup enum, seed uniqueness and shipped-cancel ledger

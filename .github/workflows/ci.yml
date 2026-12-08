@@ -78,21 +78,55 @@ jobs:
       - name: Core tests
         run: pnpm test:core
 
-      - name: Migrate + database tests
+      # ── The database: shims → migrate → seed ────────────────────────────────
+      #
+      # Order is load-bearing, and each step below is here because a previous
+      # ordering failed on a *clean* database while passing on a developer's
+      # long-lived one:
+      #
+      #   1. **shims before migrate.** The migrations are written for Supabase, and
+      #      three objects they use are supplied by that platform: the client roles
+      #      `authenticated`/`anon`/`service_role`, and `app_device_branch()`. RLS
+      #      policies are written `TO authenticated`, and `CREATE POLICY … TO <role>`
+      #      requires the role to exist — but `0005_rls.sql` creates policies and
+      #      `0006_roles.sql` creates the roles, so on a bare Postgres the migration
+      #      dies at 0005 (`role "authenticated" does not exist`) and never reaches
+      #      0006. `0014` then needs `app_device_branch()`, which no migration
+      #      creates at all. `scripts/supabase-shims.sql` supplies exactly those,
+      #      idempotently, and nothing else.
+      #   2. **seed before test:db.** The SQL suites assert against seeded data
+      #      (`invariants` needs a current code template, `rls` two tenants and
+      #      devices, `api_rls` a branch with a warehouse).
+      #   3. **test:db before test:api.** The SQL suites are fast and assert the
+      #      schema itself; when they fail, the API failure is usually a symptom.
+      #
+      # The shim step connects as the `postgres` superuser (`-U postgres`), because it
+      # creates roles and anonymous connections cannot. A fresh CI database has no
+      # migrations yet, so it is also the step that runs first.
+      - name: Apply Supabase shims
         env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/biggest_test
+          PGPASSWORD: postgres
         run: |
-          pnpm db:migrate
-          # test:db shells out to `docker exec biggest-db`, which is a
-          # local-development convenience (packages/db/scripts/test-db.mjs). In CI
-          # there is no container to exec into, so TEST_DB_HOST points the runner
-          # straight at the service container.
-          TEST_DB_HOST=localhost TEST_DB_PORT=5432 TEST_DB_NAME=biggest_test TEST_DB_PASSWORD=postgres pnpm test:db
+          set -euo pipefail
+          psql -h localhost -p 5432 -U postgres -d biggest_test \
+               -v ON_ERROR_STOP=1 -f scripts/supabase-shims.sql
+
+      - name: Migrate
+        run: pnpm db:migrate
 
       - name: Seed (deterministic smoke of the seed path)
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/biggest_test
         run: pnpm db:seed
+
+      - name: "Database tests (raw SQL: RLS, invariants, transactions)"
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/biggest_test
+        run: |
+          # test:db shells out to `docker exec biggest-db` as a local-development
+          # convenience (packages/db/scripts/test-db.mjs). In CI there is no container
+          # to exec into, so TEST_DB_HOST points it straight at the service container.
+          TEST_DB_HOST=localhost TEST_DB_PORT=5432 TEST_DB_NAME=biggest_test TEST_DB_PASSWORD=postgres pnpm test:db
 
       - name: API tests
         env:

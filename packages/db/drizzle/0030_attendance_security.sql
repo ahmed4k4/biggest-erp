@@ -64,12 +64,22 @@ BEGIN
 
   -- The device must be ACTIVE and in this tenant, and its branch is the only
   -- branch a punch can belong to.
+  --
+  -- The two questions are separate and were conflated: `v_branch IS NULL` is true
+  -- both for a device outside the tenant **and** for a device whose `branch_id` is
+  -- NULL. `devices.branch_id` is nullable by design (a head-office device belongs to
+  -- no branch), so a valid device was reported as `SCOPE_VIOLATION` — found by
+  -- `tests/api_rls.sql` assertion 24, which was the first run this assertion ever
+  -- had. Scope is answered by the lookups; the branch is a value that may be NULL.
+  IF NOT EXISTS (
+    SELECT 1 FROM devices d
+     WHERE d.id = v_claim_device AND d.company_id = v_company AND d.status = 'ACTIVE'
+  ) THEN
+    RAISE EXCEPTION 'SCOPE_VIOLATION';
+  END IF;
   SELECT d.branch_id INTO v_branch
     FROM devices d
    WHERE d.id = v_claim_device AND d.company_id = v_company AND d.status = 'ACTIVE';
-  IF v_branch IS NULL THEN
-    RAISE EXCEPTION 'SCOPE_VIOLATION';
-  END IF;
 
   -- The employee: same tenant, active. This is the authorisation the RLS policy on
   -- `users` cannot give a device, now enforced for every caller rather than only

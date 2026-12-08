@@ -2,19 +2,35 @@
 
 # TESTS — last run of every gate
 
-## Final (Phase 10 complete)
+## Final (v1.0.0)
 
-| Gate        | Command                                    | Result                                     | Timestamp              |
-| ----------- | ------------------------------------------ | ------------------------------------------ | ---------------------- |
-| typecheck   | `pnpm typecheck`                           | ✅ **13/13**, 0 errors                     | 2026-12-08             |
-| lint        | `pnpm lint`                                | ✅ **13/13**, 0 warnings                   | 2026-12-08             |
-| build       | `pnpm build`                               | ✅ **4/4** (admin, store, branch-agent, server-agent) | 2026-12-08 |
-| test:core   | `pnpm test:core`                           | ✅ 150 passed                              | 2026-12-08             |
-| test:db     | `pnpm test:db`                             | ✅ 89/89 (invariants 13 · rls 17 · transactions 59) | 2026-12-08  |
-| test:api    | `pnpm test:api`                            | ✅ **432 passed**, 30 files                | 2026-12-08             |
-| test:agent  | `pnpm --filter @biggest/server-agent test` | ✅ **16 passed**                           | 2026-12-08             |
-| test:till   | `pnpm --filter @biggest/branch-agent test` | ✅ **57 passed**                           | 2026-12-08             |
-| test:admin  | `pnpm --filter @biggest/admin test`        | ✅ **11 passed**                           | 2026-12-08             |
+| Gate        | Command                                    | Result                                     |
+| ----------- | ------------------------------------------ | ------------------------------------------ |
+| typecheck   | `pnpm typecheck`                           | ✅ **13/13**, 0 errors                     |
+| lint        | `pnpm lint`                                | ✅ **13/13**, 0 warnings                   |
+| build       | `pnpm build`                               | ✅ **4/4** (admin, store, branch-agent, server-agent) |
+| test:core   | `pnpm test:core`                           | ✅ 150 passed                              |
+| test:db     | `pnpm test:db`                             | ✅ **118/118** (invariants 13 · rls 17 · transactions 59 · api_rls 27) |
+| test:api    | `pnpm test:api`                            | ✅ **432 passed**, 30 files                |
+| test:e2e    | `pnpm test:e2e`                            | ✅ **33 assertions, PASS** (~7 s)          |
+| test:agent  | `pnpm --filter @biggest/server-agent test` | ✅ **16 passed**                           |
+| test:till   | `pnpm --filter @biggest/branch-agent test` | ✅ **57 passed**                           |
+| audit       | `pnpm audit --prod`                        | ✅ **0 critical, 0 high** (23 low/mod)     |
+
+### What the E2E asserts (33 checks, in order)
+
+1. Postgres reachable; fresh `biggest_e2e` created
+2. migrations applied (39 tables / 39 files); seed applied
+3. API answers `/health`; owner login returns a token
+4. two branches; model + variant written
+5. stock 10 at the head warehouse
+6. transfer approve → prepare → ship → receive; stock 6 / 4
+7. device registered; branch pulls; **the new variant reached the till**; stock 4; sellable
+8. local sale recorded; till stock 3; server still 4
+9. push: sale reaches the server; **POSTED**; server stock 3
+10. **the sale is on the sales report** (POSTED, 450.00); exactly one sale
+11. three Excel files written; **the archive contains the sale**
+12. processes stopped; database dropped
 
 ## Phase 9 — the new tests
 

@@ -4,6 +4,52 @@ All notable changes to this project. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] - 2026-12-08 — Final release: verified, documented, ready
+
+The first version with no placeholder package, no known broken gate and no undocumented
+operational step. No new business logic: this release is the end-to-end proof, the
+production documentation and the security audit.
+
+### Added
+- **A full-loop E2E script** (`scripts/e2e-full-loop.mjs`) that drives the real system:
+  admin login → new model + variant → stock receipt → transfer to the branch → branch
+  pull → local sale → branch push → the sale visible in the admin dashboard → the Server
+  Agent's Excel archive. Each step asserts the database, and the run proves the two
+  halves (cloud API and offline till) are the same system rather than two products.
+- **`README.md`** — architecture, prerequisites, quick start, repository layout.
+- **`docs/DEPLOYMENT.md`** — Supabase, Cloudflare (R2, KV, secrets, Workers, Pages),
+  the Branch Agent installer and the Server Agent service, in order, with the commands.
+- **`docs/USER_MANUAL.md`** — Arabic, for the owner and the cashier: sign in, add a
+  model, receive stock, sell, print a report, and what to do when the internet is down.
+- **`handoff/RELEASE_NOTES-v1.0.0.md`** — the whole project in one page.
+
+### Fixed
+- **A new product could never reach a till.** The change feed carried only the seventeen
+  transactional tables, so a model or variant created on the server never arrived at a
+  till — the transfer's *stock* synced while the till still refused the sale. `0037`
+  attaches the trigger to `models`, `variants`, `colors`, `sizes` and `categories`.
+- **No sale could ever sync.** The till's HTTP client never sent `X-Idempotency-Key`,
+  which every non-GET requires, so every push was refused with 400. The unit tests
+  inject a fake client, which is why this survived eight phases.
+- **`api_rls` had never executed.** `test:db` ran before `db:seed` in CI, so the suite
+  started from an empty database and died on its first fixture; the 27 assertions are
+  now a real gate. Once running, they found that `fn_record_attendance` treated a valid
+  head-office device (whose `branch_id` is legitimately NULL) as `SCOPE_VIOLATION`.
+- **The seed could not run against migration `0014`.** A duplicate-phone twin was
+  inserted before `duplicate_of` was set, so the partial unique index rejected it.
+- **The seed set `cashbox.close_requires_zero_diff` to `false`**, while `0022` documents
+  and inserts the default as `true`. A from-scratch database therefore accepted every
+  cashbox discrepancy, and `cashbox-close.test.ts` failed on its **first** run against a
+  fresh seed (it passed on the second only because that test appends a `true` while
+  cleaning up). CI would have been red on every clean database.
+
+### Changed
+- **Production dependencies carry no critical and no high vulnerability.** `hono`
+  4.10.8 → 4.12.25, `zod` 3 → 4.6.6 (verified by 432 API tests), `cross-spawn` → 7.1.1,
+  plus `postcss`, `unzipper` and `playwright`. The 36 high / 5 critical that remain are
+  **dev-only** and are named in the handoff rather than rounded to zero.
+- `.gitignore` excludes `*.dump` and `*.xlsx` — a dump is the whole database in one file.
+
 ## [0.10.0] - 2026-12-08 — Phase 10: Server Agent & Hardware
 
 ### Added

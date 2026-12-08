@@ -38,7 +38,7 @@
  * database and can run on a machine where `pnpm dev` is already going.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
@@ -122,38 +122,19 @@ async function scalar(sql, params = []) {
 /* ────────────────────────── the database lifecycle ──────────────────────── */
 
 /**
- * The few hosted-platform objects a plain Postgres lacks.
+ * The shared platform shim — read from disk, not duplicated here.
  *
- * This is the same shim the Phase-10 verification needed: the migration set reads
- * `auth.jwt()` and calls `grant_app_role()`, which on the hosted platform are supplied
- * by the platform, not by us. It is created **before** migrating because `0006` calls
- * `grant_app_role()` and `0016` declares functions that take its grant.
+ * `scripts/supabase-shims.sql` is the **one** definition of what a bare Postgres lacks,
+ * and CI applies exactly that file. A copy inside this script would be a second source
+ * of truth for the RLS boundary, and the first time the two disagreed the E2E would
+ * pass while CI failed (or the reverse) — which is the whole class of bug this phase
+ * is about.
+ *
+ * It runs **before** migrating: `0005_rls.sql` writes policies `TO authenticated`, and a
+ * policy naming a role requires that role to exist; the roles are only created in
+ * `0006`. That ordering is why a bare Postgres failed at 0005.
  */
-const PLATFORM_SHIM = `
-DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='app_role') THEN CREATE ROLE app_role NOLOGIN; END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF;
-END $$;
-CREATE SCHEMA IF NOT EXISTS auth;
-CREATE SCHEMA IF NOT EXISTS app;
-CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
-  $$ SELECT nullif(current_setting('app.uid', true), '')::uuid $$;
-CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS
-  $$ SELECT coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $$;
-CREATE OR REPLACE FUNCTION current_app_metadata() RETURNS jsonb LANGUAGE sql STABLE AS
-  $$ SELECT coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb -> 'app_metadata', '{}'::jsonb) $$;
-CREATE OR REPLACE FUNCTION app_device_branch() RETURNS uuid LANGUAGE sql STABLE AS
-  $$ SELECT nullif(current_app_metadata() ->> 'branch_id', '')::uuid $$;
-`;
-
-/** Grants the migration files apply to `authenticated` — repeated after migration. */
-const POST_MIGRATION_GRANTS = `
-GRANT USAGE ON SCHEMA public, auth, app TO authenticated, anon, app_role, service_role;
-GRANT EXECUTE ON FUNCTION grant_app_role() TO app_role;
-SELECT grant_app_role();
-`;
+const SHIM_SQL = readFileSync(pathJoin(repoRoot, "scripts", "supabase-shims.sql"), "utf8");
 
 function run(cmd, args, opts = {}) {
   const result = spawnSync(cmd, args, {
@@ -184,7 +165,7 @@ async function recreateDatabase() {
         `(docker compose up -d db). ${error.message}`,
     );
   });
-  await withPg(DB_URL, (c) => c.query(PLATFORM_SHIM));
+  await withPg(DB_URL, (c) => c.query(SHIM_SQL));
 }
 
 /* ─────────────────────────────── the API ─────────────────────────────────── */
@@ -277,7 +258,7 @@ async function main() {
 
   const env = { ...process.env, DATABASE_URL: DB_URL };
   run(process.execPath, ["packages/db/scripts/migrate.mjs"], { env });
-  await withPg(DB_URL, (c) => c.query(POST_MIGRATION_GRANTS));
+  await withPg(DB_URL, (c) => c.query(SHIM_SQL));
   const tables = await scalar(`SELECT count(*)::int FROM pg_tables WHERE schemaname = 'public'`);
   ok("migrations applied", `${tables} tables`);
   const version = await scalar(`SELECT count(*)::int FROM _migrations`);

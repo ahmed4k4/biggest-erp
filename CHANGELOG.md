@@ -4,6 +4,55 @@ All notable changes to this project. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - 2026-12-08 — Phase 10: Server Agent & Hardware
+
+### Added
+- **Server Agent** (`apps/server-agent`, D-85) — a Node service for the Head Office PC.
+  `pg_dump` runs nightly into `backups/{daily,weekly,monthly}` with 7 / 4 / 12 retention
+  per pool, and **never rotates on failure**: losing yesterday's good dump because
+  today's attempt failed is the one failure a shop cannot recover from. Each dump is
+  written to `.partial` and renamed only on success.
+- **Weekly Excel archive** — streaming `exceljs` export of `sales`, `inventory` and
+  `transfers` into `archive/YYYY/YYYY-MM/week-WW/{sales,inventory,transfers}_Www.xlsx`.
+  Sales are exported one row per line (the pivot is why the file exists), the row
+  sources page a cursor so memory stays flat, and inventory is the stock **as at the
+  end of the window** so re-running an archive cannot change it.
+- **Local dashboard** — one page on `127.0.0.1:4001` (loopback only) showing the last
+  backup and archive, disk space against the volume holding the dumps, the three pools
+  and the database/API connection states. `POST /api/run/:job` runs the same job the
+  scheduler runs, through the same code.
+- **Hardware diagnostics** (`apps/branch-agent`, D-86) — a printer screen with one
+  labelled proof per capability (receipt columns, QR, CODE128 barcode, Arabic + Latin
+  digits) and a USB/Network picker; a scanner screen that shows every keystroke and
+  separates *"typed but no Enter suffix"* from *"not found"*; and a settings screen.
+- **ETA stub** — `apps/branch-agent/src/main/eta.ts` maps a sale to the document the
+  Egyptian Tax Authority will receive and logs it. **Nothing is sent**: no endpoint, no
+  token, no certificate. The toggle is off by default, and a tax-rail failure can never
+  roll back a paid sale.
+- **SQLite migration 2** — `sales.eta_status` and `device_state.eta_enabled`.
+
+### Changed
+- **Both Next.js apps use local fonts** (D-87). `next/font/google` fetched from
+  `fonts.gstatic.com` at build time and CI failed with
+  `Cannot read properties of null (reading '1')` in the font loader; `@fontsource/*`
+  ships the same OFL-1.1 files as a dependency and `next/font/local` reads them from
+  disk. Same CSS variables, same weights, `display: swap`, no network step.
+
+### Fixed
+- `current_role_code()` read a singular `role` claim that no token carries, so
+  `is_sys_admin()` / `is_super_admin()` were always false and every
+  `is_owner() OR is_sys_admin()` policy refused a company-wide principal. It also
+  returned `NULL` for an empty `roles` array, and `NOT NULL` inside `users_select`
+  filtered the row — which broke the user reload during token refresh.
+- `0029` named the `PICKED_UP` enum label without ever adding it, so
+  `trg_online_order_state_guard` failed to parse on **every** update of
+  `online_orders`. The value is now added one migration earlier.
+- The seed inserted a same-phone twin before marking `duplicate_of`, which the partial
+  unique index from `0014` rejects; the mark now travels with the insert.
+- `fn_cancel_online_order` posted a **positive** `ORDER_RETURN` for a SHIPPED order
+  whose stock shipping had never taken — it invented stock. A reservation is a promise
+  and only delivery is a fact, so cancelling an in-flight order posts nothing.
+
 ## [0.9.0] - 2026-12-04 - Phase 9: Admin Dashboard
 
 ### Added

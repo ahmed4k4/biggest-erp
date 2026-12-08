@@ -1,6 +1,6 @@
 {
   "name": "@biggest/core",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "description": "Domain types, money helpers and the pure code-template engine shared by every BIGGEST surface.",
